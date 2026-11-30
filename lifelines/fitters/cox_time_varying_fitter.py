@@ -400,11 +400,27 @@ class CoxTimeVaryingFitter(SemiParametricRegressionFitter, ProportionalHazardMix
                     h += _h
                     ll += _ll
 
-            if i == 1 and np.all(beta == 0):
-                # this is a neat optimization, the null partial likelihood
-                # is the same as the full partial but evaluated at zero.
-                # if the user supplied a non-trivial initial point, we need to delay this.
-                self._log_likelihood_null = ll
+            if i == 1:
+                if np.all(beta == 0):
+                    # this is a neat optimization, the null partial likelihood
+                    # is the same as the full partial but evaluated at zero.
+                    self._log_likelihood_null = ll
+                else:
+                    # the user supplied a non-trivial initial point, so we
+                    # explicitly evaluate the partial log-likelihood at beta=0
+                    # (which is the null model, unaffected by the penalizer).
+                    beta_zero = np.zeros_like(beta)
+                    if self.strata is None:
+                        _, _, self._log_likelihood_null = self._get_gradients(
+                            df.values, events.values, start.values, stop.values, weights.values, beta_zero
+                        )
+                    else:
+                        self._log_likelihood_null = sum(
+                            _ll
+                            for _h, _g, _ll in self._partition_by_strata_and_apply(
+                                df, events, start, stop, weights, self._get_gradients, beta_zero
+                            )
+                        )
 
             if isinstance(self.penalizer, np.ndarray) or self.penalizer > 0:
                 ll -= penalizer(beta, 1.5**i)
@@ -714,8 +730,11 @@ See https://stats.stackexchange.com/questions/11109/how-to-deal-with-perfect-sep
 
         else:
             trivial_dataset = self.start_stop_and_events
-            trivial_dataset = trivial_dataset.join(self.weights)
+            # ``start_stop_and_events`` and ``weights`` are both indexed by id,
+            # which is not unique, so joining on the index would duplicate rows.
+            # Align the weights positionally instead.
             trivial_dataset = trivial_dataset.reset_index()
+            trivial_dataset["__weights"] = self.weights.to_numpy()
             ll_null = (
                 CoxTimeVaryingFitter()
                 .fit(

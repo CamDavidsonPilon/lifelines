@@ -1514,11 +1514,25 @@ estimate the variances. See paper "Variance estimation when using inverse probab
                     h += _h
                     ll_ += _ll
 
-            if i == 1 and np.all(beta == 0):
-                # this is a neat optimization, the null partial likelihood
-                # is the same as the full partial but evaluated at zero.
-                # if the user supplied a non-trivial initial point, we need to delay this.
-                self._ll_null_ = ll_
+            if i == 1:
+                if np.all(beta == 0):
+                    # this is a neat optimization, the null partial likelihood
+                    # is the same as the full partial but evaluated at zero.
+                    self._ll_null_ = ll_
+                else:
+                    # the user supplied a non-trivial initial point, so we
+                    # explicitly evaluate the partial log-likelihood at beta=0
+                    # (which is the null model, unaffected by the penalizer).
+                    beta_zero = np.zeros_like(beta)
+                    if self.strata is None:
+                        _, _, self._ll_null_ = get_gradients(X, T, E, weights, entries, beta_zero)
+                    else:
+                        self._ll_null_ = sum(
+                            _ll
+                            for _h, _g, _ll in self._partition_by_strata_and_apply(
+                                X, T, E, weights, entries, get_gradients, beta_zero
+                            )
+                        )
 
             if isinstance(self.penalizer, np.ndarray) or self.penalizer > 0:
                 ll_ -= elastic_net_penalty(beta, 1.3**i)
@@ -2203,9 +2217,9 @@ See https://stats.stackexchange.com/q/11109/11867 for more.\n",
         df = pd.DataFrame({"T": self.durations, "E": self.event_observed, "W": self.weights})
         if self.entry_col is not None:
             df["entry"] = self.entries
-            trivial_model = self.__class__().fit_right_censoring(df, "E", weights_col="W", entry_col="entry")
+            trivial_model = self.__class__().fit_right_censoring(df, "T", "E", weights_col="W", entry_col="entry")
         else:
-            trivial_model = self.__class__().fit_right_censoring(df, "E", weights_col="W")
+            trivial_model = self.__class__().fit_right_censoring(df, "T", "E", weights_col="W")
         return trivial_model.log_likelihood_
 
     def log_likelihood_ratio_test(self) -> StatisticalResult:
