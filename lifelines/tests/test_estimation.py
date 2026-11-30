@@ -4339,7 +4339,7 @@ log-likelihood ratio test = 33.27 on 7 df
             assert with_weights.test_statistic != without_weights.test_statistic
 
     def test_log_likelihood_ratio_test_with_nontrivial_initial_point(self, rossi):
-        # regression test for https://github.com/CamDavidsonPilon/lifelines/issues/XXX:
+        # regression test for https://github.com/CamDavidsonPilon/lifelines/issues/1740:
         # with a non-trivial ``initial_point``, the null log-likelihood was never
         # computed and a broken fallback was used, inflating the test statistic.
         cph = CoxPHFitter().fit(rossi, "week", "arrest")
@@ -5627,7 +5627,7 @@ log-likelihood ratio test = 15.11 on 4 df
         npt.assert_allclose(ctv.log_likelihood_ratio_test().test_statistic, 15.68, atol=0.01)
 
     def test_ctv_ratio_test_with_id_col_and_initial_point(self, ctv, heart):
-        # regression test for https://github.com/CamDavidsonPilon/lifelines/issues/XXX:
+        # regression test for https://github.com/CamDavidsonPilon/lifelines/issues/1740:
         # with a non-trivial ``initial_point`` and no strata (so the row index is
         # non-unique), the null log-likelihood fallback duplicated rows.
         ctv.fit(heart, id_col="id", event_col="event", initial_point=0.1 * np.ones(4))
