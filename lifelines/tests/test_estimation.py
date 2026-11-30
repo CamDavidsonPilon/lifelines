@@ -4338,6 +4338,23 @@ log-likelihood ratio test = 33.27 on 7 df
             with_weights = cph.log_likelihood_ratio_test()
             assert with_weights.test_statistic != without_weights.test_statistic
 
+    def test_log_likelihood_ratio_test_with_nontrivial_initial_point(self, rossi):
+        # regression test for https://github.com/CamDavidsonPilon/lifelines/issues/1740:
+        # with a non-trivial ``initial_point``, the null log-likelihood was never
+        # computed and a broken fallback was used, inflating the test statistic.
+        cph = CoxPHFitter().fit(rossi, "week", "arrest")
+        expected = cph.log_likelihood_ratio_test().test_statistic
+
+        cph_with_initial_point = CoxPHFitter()
+        cph_with_initial_point.fit(rossi, "week", "arrest", initial_point=0.1 * np.ones(cph.params_.shape[0]))
+        npt.assert_allclose(cph_with_initial_point.log_likelihood_ratio_test().test_statistic, expected, atol=0.01)
+
+    def test_trivial_log_likelihood_matches_zero_covariate_fit(self, rossi):
+        # regression test: the trivial refit used the event column as durations.
+        cph = CoxPHFitter().fit(rossi, "week", "arrest")
+        zero_covariate_cph = CoxPHFitter().fit(rossi[["week", "arrest"]], "week", "arrest")
+        npt.assert_allclose(cph._trivial_log_likelihood(), zero_covariate_cph.log_likelihood_, atol=0.001)
+
     def test_log_likelihood_test_against_R_with_weights(self, rossi):
         """
         df <- data.frame(
@@ -5608,6 +5625,16 @@ log-likelihood ratio test = 15.11 on 4 df
     def test_ctv_ratio_test_with_strata_and_initial_point(self, ctv, heart):
         ctv.fit(heart, id_col="id", event_col="event", strata=["transplant"], initial_point=0.1 * np.ones(3))
         npt.assert_allclose(ctv.log_likelihood_ratio_test().test_statistic, 15.68, atol=0.01)
+
+    def test_ctv_ratio_test_with_id_col_and_initial_point(self, ctv, heart):
+        # regression test for https://github.com/CamDavidsonPilon/lifelines/issues/1740:
+        # with a non-trivial ``initial_point`` and no strata (so the row index is
+        # non-unique), the null log-likelihood fallback duplicated rows.
+        ctv.fit(heart, id_col="id", event_col="event", initial_point=0.1 * np.ones(4))
+        test_statistic_with_initial_point = ctv.log_likelihood_ratio_test().test_statistic
+
+        ctv.fit(heart, id_col="id", event_col="event")
+        npt.assert_allclose(ctv.log_likelihood_ratio_test().test_statistic, test_statistic_with_initial_point, atol=0.01)
 
     def test_fitter_is_okay_with_trivial_df(self, ctv):
         # after all the necessary columns are removed, does this fitter still work with a trivial df?
