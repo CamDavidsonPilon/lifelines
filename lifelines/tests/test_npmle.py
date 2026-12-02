@@ -97,3 +97,26 @@ def test_max_lower_bound_less_than_min_upper_bound():
     # KaplanMeier
     model = KaplanMeierFitter()
     model.fit_interval_censoring(lower_bound=left0, upper_bound=right0)
+
+
+def test_em_line_search_preserves_simplex_normalization():
+    import warnings
+
+    left, right = [1, 8, 8, 7, 7, 17, 37, 46, 46, 45], [7, 8, 10, 16, 14, np.inf, 44, np.inf, np.inf, np.inf]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        p_one_step, _ = npmle(left, right, max_iter=1, fit_method="em")
+    npt.assert_allclose(p_one_step.sum(), 1.0, rtol=1e-12, atol=1e-12)
+
+
+def test_scipy_fit_matches_interval_probabilities():
+    from lifelines.exceptions import ConvergenceError
+
+    left, right = [1, 8, 8, 7, 7, 17, 37, 46, 46, 45], [7, 8, 10, 16, 14, np.inf, 44, np.inf, np.inf, np.inf]
+    p, _ = npmle(left, right, fit_method="scipy", tol=1e-10)
+    npt.assert_allclose(p, [1 / 6, 1 / 3, 1 / 8, 3 / 8], atol=1e-5)
+    npt.assert_allclose(p.sum(), 1.0)
+    with pytest.raises(ConvergenceError, match="did not converge"):
+        npmle(left, right, fit_method="scipy", max_iter=1)
+    single, _ = npmle([1, 2], [3, 4], fit_method="scipy")
+    npt.assert_array_equal(single, [1.0])
