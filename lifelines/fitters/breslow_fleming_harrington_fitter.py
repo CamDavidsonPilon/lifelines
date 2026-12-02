@@ -60,6 +60,8 @@ class BreslowFlemingHarringtonFitter(NonParametricUnivariateFitter):
            alpha for this call to fit only.
         ci_labels: iterable
             add custom column names to the generated confidence intervals as a length-2 list: [<lower-bound name>, <upper-bound name>]. Default: <label>_lower_<alpha>
+        weights: array-like, optional
+            Nonnegative integer frequencies giving the number of subjects represented by each row.
         fit_options:
             Not used.
 
@@ -71,6 +73,11 @@ class BreslowFlemingHarringtonFitter(NonParametricUnivariateFitter):
         self._label = coalesce(label, self._label, "BFH_estimate")
         alpha = coalesce(alpha, self.alpha)
 
+        if weights is not None:
+            weights = np.asarray(weights)
+            if not np.all(np.isfinite(weights) & (weights == np.floor(weights)) & (weights >= 0)):
+                raise ValueError("weights must be nonnegative integer frequencies for the smoothed Nelson-Aalen estimate.")
+
         naf = NelsonAalenFitter(alpha=alpha)
         naf.fit(
             durations,
@@ -79,6 +86,7 @@ class BreslowFlemingHarringtonFitter(NonParametricUnivariateFitter):
             label=self._label,
             entry=entry,
             ci_labels=ci_labels,
+            weights=weights,
         )
         self.durations, self.event_observed, self.timeline, self.entry, self.event_table, self.weights = (
             naf.durations,
