@@ -225,16 +225,16 @@ def expectation_maximization_fit(
     observation_intervals, turnbull_intervals, turnbull_lookup, weights, tol, max_iter, optimize, verbose
 ):
     # convergence init
-    converged = False
     i = 0
 
     # initialize to equal weight
     T = len(turnbull_intervals)
     p = 1 / T * np.ones(T)
 
-    while (not converged) and (i < max_iter):
+    while i < max_iter:
         new_p = E_step_M_step(observation_intervals, p, turnbull_lookup, weights, i, optimize)
-        converged = check_convergence(new_p, p, turnbull_lookup, weights, tol, i, verbose=verbose)
+        if check_convergence(new_p, p, turnbull_lookup, weights, tol, i, verbose=verbose):
+            return new_p
 
         # find alpha that maximizes ll using a line search
         best_p, best_ll = p, -np.inf
