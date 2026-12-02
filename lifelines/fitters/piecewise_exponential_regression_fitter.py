@@ -110,7 +110,7 @@ class PiecewiseExponentialRegressionFitter(ParametricRegressionFitter):
         """
 
         if isinstance(df, pd.Series):
-            return self.predict_cumulative_hazard(df.to_frame().T)
+            df = df.to_frame().T
 
         if conditional_after is not None:
             raise NotImplementedError()
