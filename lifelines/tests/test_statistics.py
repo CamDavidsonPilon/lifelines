@@ -252,6 +252,14 @@ def test_pairwise_allows_dataframes_and_gives_correct_counts():
     assert R.summary.shape[0] == N_groups * (N_groups - 1) / 2
 
 
+def test_pairwise_accepts_list_durations_with_default_events():
+    durations = [1, 2, 3, 4, 5, 6]
+    groups = ["a", "b", "c", "a", "b", "c"]
+    result = stats.pairwise_logrank_test(durations, groups)
+    expected = stats.pairwise_logrank_test(durations, groups, event_observed=[1] * len(durations))
+    assert_frame_equal(result.summary, expected.summary)
+
+
 def test_log_rank_returns_None_if_equal_arrays():
     T = np.random.exponential(5, size=200)
     result = stats.logrank_test(T, T)
