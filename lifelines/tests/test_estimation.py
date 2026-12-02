@@ -5623,6 +5623,15 @@ log-likelihood ratio test = 15.11 on 4 df
 
         assert True
 
+    def test_positive_log_likelihood_does_not_stop_early(self, heart):
+        reference = CoxTimeVaryingFitter().fit(heart, id_col="id", event_col="event")
+        weighted = CoxTimeVaryingFitter().fit(
+            heart.assign(w=0.01), id_col="id", event_col="event", weights_col="w",
+            fit_options={"precision": 1e-12},
+        )
+        assert weighted.log_likelihood_ > 0
+        npt.assert_allclose(weighted.params_, reference.params_, atol=1e-6)
+
     def test_nr_r_precision_and_consistent_ll_hessian(self, heart):
         # 1) log_likelihood_ and _hessian_ must match the returned params_ even when stopping early
         ctv = CoxTimeVaryingFitter()
