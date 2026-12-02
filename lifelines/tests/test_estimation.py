@@ -2196,6 +2196,14 @@ class TestRegressionFitters:
 
 
 class TestPiecewiseExponentialRegressionFitter:
+    def test_series_prediction_honors_time_arguments(self, rossi):
+        model = PiecewiseExponentialRegressionFitter(breakpoints=[25]).fit(rossi, "week", "arrest")
+        times = [5, 27]
+        expected = model.predict_cumulative_hazard(rossi.iloc[[0]], times=times)
+        assert_frame_equal(model.predict_cumulative_hazard(rossi.iloc[0], times=times), expected)
+        with pytest.raises(NotImplementedError):
+            model.predict_cumulative_hazard(rossi.iloc[0], conditional_after=[10])
+
     def test_print_summary(self):
         df = load_rossi()
         pew = PiecewiseExponentialRegressionFitter(breakpoints=[25, 40]).fit(df, "week", "arrest")
