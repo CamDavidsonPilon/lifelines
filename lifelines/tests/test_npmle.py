@@ -109,22 +109,14 @@ def test_em_line_search_preserves_simplex_normalization():
     npt.assert_allclose(p_one_step.sum(), 1.0, rtol=1e-12, atol=1e-12)
 
 
-def test_scipy_fit_guards_boundary_and_warns_on_non_convergence():
-    import warnings
-    from lifelines.exceptions import ConvergenceWarning
+def test_scipy_fit_matches_interval_probabilities():
+    from lifelines.exceptions import ConvergenceError
 
     left, right = [1, 8, 8, 7, 7, 17, 37, 46, 46, 45], [7, 8, 10, 16, 14, np.inf, 44, np.inf, np.inf, np.inf]
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        npmle(left, right, fit_method="scipy")
-
-    # Boundary guard prevents log(0) / divide-by-zero RuntimeWarnings
-    numeric_warns = [
-        w for w in caught if issubclass(w.category, RuntimeWarning) and not issubclass(w.category, ConvergenceWarning)
-    ]
-    assert len(numeric_warns) == 0
-
-    # Non-convergence must emit ConvergenceWarning rather than failing silently
-    conv_warns = [w for w in caught if issubclass(w.category, ConvergenceWarning)]
-    assert len(conv_warns) >= 1
-
+    p, _ = npmle(left, right, fit_method="scipy", tol=1e-10)
+    npt.assert_allclose(p, [1 / 6, 1 / 3, 1 / 8, 3 / 8], atol=1e-5)
+    npt.assert_allclose(p.sum(), 1.0)
+    with pytest.raises(ConvergenceError, match="did not converge"):
+        npmle(left, right, fit_method="scipy", max_iter=1)
+    single, _ = npmle([1, 2], [3, 4], fit_method="scipy")
+    npt.assert_array_equal(single, [1.0])

@@ -12,7 +12,7 @@ import warnings
 import numpy as np
 from numpy.linalg import norm
 import pandas as pd
-from lifelines.exceptions import ConvergenceWarning
+from lifelines.exceptions import ConvergenceError, ConvergenceWarning
 from typing import *
 
 interval = namedtuple("interval", ["left", "right"])
@@ -179,15 +179,15 @@ def npmle(left, right, tol=1e-7, weights=None, verbose=False, max_iter=1e5, opti
             observation_intervals, turnbull_intervals, turnbull_lookup, weights, tol, max_iter, optimize, verbose
         )
     elif fit_method == "scipy":
-        p = scipy_minimize_fit(turnbull_lookup, turnbull_intervals, weights, tol, verbose)
+        p = scipy_minimize_fit(turnbull_lookup, turnbull_intervals, weights, tol, verbose, max_iter)
 
     return p, turnbull_intervals
 
 
-def scipy_minimize_fit(turnbull_interval_lookup, turnbull_intervals, weights, tol, verbose):
+def scipy_minimize_fit(turnbull_interval_lookup, turnbull_intervals, weights, tol, verbose, max_iter=1000):
     import autograd.numpy as anp
     from autograd import value_and_grad
-    from scipy.optimize import minimize
+    from scipy.optimize import LinearConstraint, minimize
 
     def cumulative_sum(p):
         return anp.concatenate((anp.zeros(1), p)).cumsum()
@@ -198,26 +198,26 @@ def scipy_minimize_fit(turnbull_interval_lookup, turnbull_intervals, weights, to
         interval_probs = anp.clip(P[ix[:, 1] + 1] - P[ix[:, 0]], 1e-15, np.inf)
         return -(weights * anp.log(interval_probs)).sum()
 
-    def con(p):
-        return p.sum() - 1
-
     # initialize to equal weight
     T = len(turnbull_intervals)
     p = 1 / T * np.ones(T)
 
-    cons = {"type": "eq", "fun": con}
+    if T == 1:
+        return p
+
     results = minimize(
         value_and_grad(negative_log_likelihood),
         args=(turnbull_interval_lookup, weights),
         x0=p,
         bounds=[(0, 1)] * T,
         jac=True,
-        constraints=cons,
+        method="trust-constr",
+        constraints=LinearConstraint(np.ones(T), 1, 1),
         tol=tol,
-        options={"disp": verbose},
+        options={"disp": verbose, "maxiter": int(max_iter)},
     )
     if not results.success:
-        warnings.warn("scipy minimize did not converge: %s" % results.message, ConvergenceWarning)
+        raise ConvergenceError("scipy minimize did not converge: %s" % results.message)
     return results.x
 
 
