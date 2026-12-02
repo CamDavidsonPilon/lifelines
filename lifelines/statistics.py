@@ -637,10 +637,9 @@ def pairwise_logrank_test(
     logrank_test
     """
 
-    if event_observed is None:
-        event_observed = np.ones((event_durations.shape[0], 1))
-
     n = np.max(np.asarray(event_durations).shape)
+    if event_observed is None:
+        event_observed = np.ones(n)
 
     groups, event_durations, event_observed = map(lambda x: np.asarray(x).reshape(n), [groups, event_durations, event_observed])
 
