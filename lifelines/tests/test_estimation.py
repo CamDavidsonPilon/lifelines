@@ -4919,6 +4919,16 @@ class TestAalenAdditiveFitter:
     def aaf(self):
         return AalenAdditiveFitter()
 
+    @pytest.mark.parametrize("event_col", ["E", None])
+    def test_concordance_score_preserves_input(self, aaf, regression_dataset, event_col):
+        df = regression_dataset if event_col is not None else regression_dataset.drop(columns="E")
+        original = df.copy()
+        aaf.fit(df, duration_col="T", event_col=event_col)
+        predictions = aaf.predict_median(df)
+        expected = concordance_index(df["T"], predictions, event_observed=df.get(event_col))
+        assert aaf.score(df, scoring_method="concordance_index") == expected
+        assert_frame_equal(df, original)
+
     def test_can_accept_formula2(self):
         # https://github.com/CamDavidsonPilon/lifelines/issues/1314
         from lifelines.datasets import load_dd

@@ -585,8 +585,8 @@ It's important to know that the naive variance estimates of the coefficients are
         if scoring_method == "log_likelihood":
             raise NotImplementedError("Only concordance_index is available")
 
-        T = df.pop(self.duration_col).astype(float)
-        E = df.pop(self.event_col).astype(bool)
+        T = df[self.duration_col].astype(float)
+        E = df[self.event_col].astype(bool) if self.event_col is not None else None
 
         predictions = self.predict_median(df)
         return concordance_index(T, predictions, event_observed=E)
