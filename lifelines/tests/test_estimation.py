@@ -1652,13 +1652,17 @@ class TestBreslowFlemingHarringtonFitter:
 
         bfh.fit(observations, entry=births)
 
+    def test_fractional_frequency_weights_raise(self):
+        with pytest.raises(ValueError, match="integer frequencies"):
+            BreslowFlemingHarringtonFitter().fit([1, 2, 3, 4], weights=[0.5] * 4)
+
     def test_weights_are_forwarded_to_nelson_aalen(self):
         df = pd.DataFrame({"T": [1, 1, 1, 2, 3, 3, 4], "E": [1, 1, 1, 0, 1, 1, 1]})
         bfh_unweighted = BreslowFlemingHarringtonFitter().fit(df["T"], df["E"])
 
         df_grouped = df.groupby(["T", "E"]).size().reset_index(name="weights")
         bfh_weighted = BreslowFlemingHarringtonFitter().fit(
-            df_grouped["T"], df_grouped["E"], weights=df_grouped["weights"]
+            df_grouped["T"], df_grouped["E"], weights=df_grouped["weights"].astype(float).tolist()
         )
 
         assert_frame_equal(bfh_weighted.survival_function_, bfh_unweighted.survival_function_)
