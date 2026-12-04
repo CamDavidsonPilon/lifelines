@@ -21,7 +21,12 @@ from lifelines.utils import (
     check_nans_or_infs,
 )
 from lifelines.plotting import loglogs_plot, _plot_estimate
-from lifelines.fitters.npmle import npmle, reconstruct_survival_function, npmle_compute_confidence_intervals
+from lifelines.fitters.npmle import (
+    npmle,
+    reconstruct_survival_function,
+    npmle_compute_confidence_intervals,
+    npmle_qth_survival_times,
+)
 
 
 class KaplanMeierFitter(NonParametricUnivariateFitter):
@@ -221,10 +226,11 @@ class KaplanMeierFitter(NonParametricUnivariateFitter):
         self._label = coalesce(label, self._label, "NPMLE_estimate")
 
         results = npmle(self.lower_bound, self.upper_bound, verbose=show_progress, tol=tol, weights=weights, **kwargs)
+        self._npmle_probabilities, self._npmle_intervals = results
         self.survival_function_ = reconstruct_survival_function(*results, self.timeline, label=self._label).loc[self.timeline]
         self.cumulative_density_ = 1 - self.survival_function_
 
-        self._median = median_survival_times(self.survival_function_)
+        self._median = npmle_qth_survival_times(0.5, *results, label=self._label)
 
         """
         self.confidence_interval_ = npmle_compute_confidence_intervals(self.lower_bound, self.upper_bound, self.survival_function_, self.alpha)
@@ -404,6 +410,18 @@ class KaplanMeierFitter(NonParametricUnivariateFitter):
     @property
     def median_survival_time_(self) -> float:
         return self._median
+
+    def percentile(self, p: float) -> t.Union[pd.DataFrame, float]:
+        """
+        Return the unique time point, t, such that S(t) = p.
+
+        Parameters
+        -----------
+        p: float
+        """
+        if CensoringType.is_interval_censoring(self):
+            return npmle_qth_survival_times(p, self._npmle_probabilities, self._npmle_intervals, label=self._label)
+        return super().percentile(p)
 
     def _check_values(self, array):
         check_nans_or_infs(array)
