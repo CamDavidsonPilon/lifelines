@@ -294,6 +294,49 @@ def reconstruct_survival_function(
     return full_dataframe.combine_first(df).astype(float).bfill().fillna(running_sum).clip(lower=0.0)
 
 
+def npmle_qth_survival_times(
+    q, probabilities: np.ndarray, turnbull_intervals: List[interval], label: str = "NPMLE"
+) -> pd.DataFrame:
+    """
+    Compute upper and lower survival time bounds where the right-continuous Turnbull NPMLE
+    survival envelope reaches probability q.
+    """
+    q_arr = np.atleast_1d(q)
+    if q_arr.ndim > 1 and min(q_arr.shape) > 1:
+        raise ValueError("Wrong shape (2d) given to q")
+    q_series = pd.Series(q_arr.reshape(q_arr.size), dtype=float)
+
+    if not ((q_series <= 1).all() and (0 <= q_series).all()):
+        raise ValueError("q must be between 0 and 1")
+
+    probabilities = np.asarray(probabilities, dtype=float)
+    if probabilities.shape[0] != len(turnbull_intervals):
+        raise ValueError("probabilities and turnbull_intervals must have the same length.")
+
+    s_after = np.clip(1.0 - np.cumsum(probabilities), 0.0, 1.0)
+    if probabilities.size > 0 and np.isclose(probabilities.sum(), 1.0, rtol=0.0, atol=1e-12):
+        s_after[-1] = 0.0
+
+    label_upper = label + "_upper"
+    label_lower = label + "_lower"
+
+    rows = []
+    for _q in q_series:
+        if len(turnbull_intervals) == 0:
+            rows.append((np.inf, np.inf))
+        elif _q == 1.0:
+            t0 = min(0.0, float(turnbull_intervals[0].left))
+            rows.append((t0, t0))
+        elif s_after[-1] > _q:
+            rows.append((np.inf, np.inf))
+        else:
+            idx = int((-s_after).searchsorted(-_q, side="left"))
+            iv = turnbull_intervals[idx]
+            rows.append((float(iv.right), float(iv.left)))
+
+    return pd.DataFrame(rows, index=q_series.values, columns=[label_upper, label_lower])
+
+
 def npmle_compute_confidence_intervals(left, right, mle_, alpha=0.05, samples=1000):
     """
     uses basic bootstrap
