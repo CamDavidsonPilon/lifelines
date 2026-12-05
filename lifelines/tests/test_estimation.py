@@ -5625,6 +5625,17 @@ log-likelihood ratio test = 15.11 on 4 df
 
 
 class TestAalenJohansenFitter:
+    @pytest.mark.parametrize(
+        "events, weights",
+        [([1, 2, 1, 2], None), ([2, 1, 2, 1], None), ([1, 2, 1], [1, 1, 2]), ([1, 2, 2], [0.1, 0.1, 0.1])],
+    )
+    def test_uncensored_incidence_variance_when_risk_set_is_exhausted(self, events, weights):
+        fit = AalenJohansenFitter().fit(np.arange(1, len(events) + 1), events, event_of_interest=1, weights=weights)
+        w = np.ones(len(events)) if weights is None else np.array(weights)
+        p = w[np.array(events) == 1].sum() / w.sum()
+        assert fit.variance_.iloc[-1] == pytest.approx(p * (1 - p) / w.sum())
+        assert np.isfinite(fit.confidence_interval_.iloc[-1]).all()
+
     @pytest.fixture  # pytest fixtures are functions that are "executed" before every test
     def duration(self):
         return [1, 2, 3, 4, 5, 6]
@@ -5721,6 +5732,37 @@ class TestAalenJohansenFitter:
 
         fitter.fit(duration, event_observed, event_of_interest=2)
         npt.assert_allclose(ci_from_sas, np.array(fitter.confidence_interval_))
+
+    def test_vectorized_variance_matches_direct_formula(self):
+        rng = np.random.default_rng(123)
+        T = rng.exponential(5.0, size=150)
+        E = rng.choice([0, 1, 2], size=150, p=[0.2, 0.5, 0.3])
+        aj = AalenJohansenFitter(calculate_variance=True, seed=123).fit(T, E, event_of_interest=1)
+
+        # Direct O(n^2) reference from the textbook Aalen-Johansen variance formula
+        df = aj.event_table.copy()
+        F = aj.cumulative_density_.iloc[:, 0].to_numpy(dtype=float)
+        obs = df["observed"].to_numpy(dtype=float)
+        n_risk = df["at_risk"].to_numpy(dtype=float)
+        d_j = df[aj.label_cmprisk].to_numpy(dtype=float)
+        km = KaplanMeierFitter().fit(T, E != 0, timeline=df.index)
+        lagS = km.survival_function_.shift(1).fillna(1.0).iloc[:, 0].to_numpy(dtype=float)
+
+        a = np.zeros_like(obs)
+        active = n_risk > obs
+        a[active] = obs[active] / n_risk[active] / (n_risk[active] - obs[active])
+        b = (lagS**2) * d_j * (n_risk - d_j) / (n_risk**3)
+        c = lagS * d_j / (n_risk**2)
+        expected = np.array(
+            [
+                np.sum(a[: i + 1] * (F[i] - F[: i + 1]) ** 2)
+                + np.sum(b[: i + 1])
+                - 2.0 * np.sum(c[: i + 1] * (F[i] - F[: i + 1]))
+                for i in range(len(F))
+            ]
+        )
+        npt.assert_allclose(aj.variance_.to_numpy(dtype=float), expected, rtol=1e-12, atol=1e-12, equal_nan=False)
+
 
 
 class TestMixtureCureFitter:
