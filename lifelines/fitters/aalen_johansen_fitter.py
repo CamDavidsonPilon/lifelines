@@ -232,12 +232,17 @@ class AalenJohansenFitter(NonParametricUnivariateFitter):
 
         # Once the risk set is exhausted, the squared incidence difference is zero.
         a = np.divide(observed / at_risk, at_risk - observed, out=np.zeros_like(observed), where=at_risk > observed)
-        first_term = np.cumsum(a * (F_t**2)) - 2.0 * F_t * np.cumsum(a * F_t) + (F_t**2) * np.cumsum(a)
+        # The current increment has (F_t - F_t) == 0. Excluding it before
+        # expanding the square avoids cancellation with fractional weights.
+        def prior_sum(values):
+            return np.r_[0.0, np.cumsum(values[:-1])]
+
+        first_term = prior_sum(a * F_t**2) - 2.0 * F_t * prior_sum(a * F_t) + F_t**2 * prior_sum(a)
 
         second_term = np.cumsum((lagS**2) * cmprisk * (at_risk - cmprisk) / (at_risk**3))
 
         c = lagS * cmprisk / (at_risk**2)
-        third_term = F_t * np.cumsum(c) - np.cumsum(c * F_t)
+        third_term = F_t * prior_sum(c) - prior_sum(c * F_t)
 
         df["variance"] = first_term + second_term - 2.0 * third_term
 
