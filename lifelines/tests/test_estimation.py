@@ -5625,14 +5625,16 @@ log-likelihood ratio test = 15.11 on 4 df
 
 
 class TestAalenJohansenFitter:
-    @pytest.mark.parametrize("weights", [None, [1, 2, 1, 2], [0.1, 0.1, 0.1, 0.1]])
-    def test_uncensored_incidence_variance_when_risk_set_is_exhausted(self, weights):
-        weights_array = np.ones(4) if weights is None else np.array(weights)
-        for events in ([1, 2, 1, 2], [2, 1, 2, 1]):
-            fit = AalenJohansenFitter().fit([1, 2, 3, 4], events, event_of_interest=1, weights=weights)
-            p = weights_array[np.array(events) == 1].sum() / weights_array.sum()
-            assert fit.variance_.iloc[-1] == pytest.approx(p * (1 - p) / weights_array.sum())
-            assert np.isfinite(fit.confidence_interval_.iloc[-1]).all()
+    @pytest.mark.parametrize(
+        "events, weights",
+        [([1, 2, 1, 2], None), ([2, 1, 2, 1], None), ([1, 2, 1], [1, 1, 2]), ([1, 2, 2], [0.1, 0.1, 0.1])],
+    )
+    def test_uncensored_incidence_variance_when_risk_set_is_exhausted(self, events, weights):
+        fit = AalenJohansenFitter().fit(np.arange(1, len(events) + 1), events, event_of_interest=1, weights=weights)
+        w = np.ones(len(events)) if weights is None else np.array(weights)
+        p = w[np.array(events) == 1].sum() / w.sum()
+        assert fit.variance_.iloc[-1] == pytest.approx(p * (1 - p) / w.sum())
+        assert np.isfinite(fit.confidence_interval_.iloc[-1]).all()
 
     @pytest.fixture  # pytest fixtures are functions that are "executed" before every test
     def duration(self):
