@@ -5625,6 +5625,12 @@ log-likelihood ratio test = 15.11 on 4 df
 
 
 class TestAalenJohansenFitter:
+    def test_uncensored_incidence_variance_when_risk_set_is_exhausted(self):
+        fit = AalenJohansenFitter().fit([1, 2, 3, 4], [1, 2, 1, 2], event_of_interest=1)
+        p = 2 / 4
+        assert fit.variance_.iloc[-1] == pytest.approx(p * (1 - p) / 4)
+        assert np.isfinite(fit.confidence_interval_.iloc[-1]).all()
+
     @pytest.fixture  # pytest fixtures are functions that are "executed" before every test
     def duration(self):
         return [1, 2, 3, 4, 5, 6]
@@ -5737,7 +5743,9 @@ class TestAalenJohansenFitter:
         km = KaplanMeierFitter().fit(T, E != 0, timeline=df.index)
         lagS = km.survival_function_.shift(1).fillna(1.0).iloc[:, 0].to_numpy(dtype=float)
 
-        a = obs / n_risk / (n_risk - obs)
+        a = np.zeros_like(obs)
+        active = n_risk > obs
+        a[active] = obs[active] / n_risk[active] / (n_risk[active] - obs[active])
         b = (lagS**2) * d_j * (n_risk - d_j) / (n_risk**3)
         c = lagS * d_j / (n_risk**2)
         expected = np.array(
@@ -5748,7 +5756,7 @@ class TestAalenJohansenFitter:
                 for i in range(len(F))
             ]
         )
-        npt.assert_allclose(aj.variance_.to_numpy(dtype=float), expected, rtol=1e-12, atol=1e-12, equal_nan=True)
+        npt.assert_allclose(aj.variance_.to_numpy(dtype=float), expected, rtol=1e-12, atol=1e-12, equal_nan=False)
 
 
 

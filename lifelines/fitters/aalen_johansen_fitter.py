@@ -230,7 +230,8 @@ class AalenJohansenFitter(NonParametricUnivariateFitter):
         lagS = df["lagS"].to_numpy(dtype=float)
         cmprisk = df[self.label_cmprisk].to_numpy(dtype=float)
 
-        a = observed / at_risk / (at_risk - observed)
+        # Once the risk set is exhausted, the squared incidence difference is zero.
+        a = np.divide(observed / at_risk, at_risk - observed, out=np.zeros_like(observed), where=at_risk > observed)
         first_term = np.cumsum(a * (F_t**2)) - 2.0 * F_t * np.cumsum(a * F_t) + (F_t**2) * np.cumsum(a)
 
         second_term = np.cumsum((lagS**2) * cmprisk * (at_risk - cmprisk) / (at_risk**3))
