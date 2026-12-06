@@ -66,6 +66,34 @@ def test_logrank_test_with_t_0():
     result = stats.logrank_test(control_T, treatment_T, event_observed_A=control_E, event_observed_B=treatment_E, t_0=10)
 
 
+def test_multivariate_logrank_test_with_t_0_does_not_modify_inputs():
+    T = np.array([1.0, 2, 3, 4, 5, 6, 7, 8])
+    G = np.array([0, 1] * 4)
+    E = np.ones(8, dtype=int)
+    T_, G_, E_ = T.copy(), G.copy(), E.copy()
+
+    stats.multivariate_logrank_test(T, G, E, t_0=4.5)
+    npt.assert_array_equal(T, T_)
+    npt.assert_array_equal(G, G_)
+    npt.assert_array_equal(E, E_)
+
+    df = load_waltons()
+    df_ = df.copy()
+    stats.multivariate_logrank_test(df["T"], df["group"], df["E"], t_0=30)
+    assert_frame_equal(df, df_)
+
+
+def test_multivariate_logrank_test_with_t_0_is_reproducible():
+    T = np.array([1.0, 2, 3, 4, 5, 6, 7, 8])
+    G = np.array([0, 1] * 4)
+    E = np.ones(8, dtype=int)
+
+    before = stats.multivariate_logrank_test(T, G, E).test_statistic
+    stats.multivariate_logrank_test(T, G, E, t_0=4.5)
+    after = stats.multivariate_logrank_test(T, G, E).test_statistic
+    assert before == pytest.approx(after)
+
+
 def test_rank_test_output_against_R_no_censorship():
     """
     > time <- c(10,20,30,10,20,50)
