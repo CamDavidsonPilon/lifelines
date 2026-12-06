@@ -775,8 +775,9 @@ def multivariate_logrank_test(
 
     n = np.max(event_durations.shape)
     assert n == np.max(event_durations.shape) == np.max(event_observed.shape), "inputs must be of the same length."
+    # copy the inputs, as the t_0 censoring below writes into event_observed
     groups, event_durations, event_observed = map(
-        lambda x: pd.Series(np.asarray(x).reshape(n)), [groups, event_durations, event_observed]
+        lambda x: pd.Series(np.array(x).reshape(n)), [groups, event_durations, event_observed]
     )
 
     # censor all subjects that are beyond the specified t_0, see #1300
