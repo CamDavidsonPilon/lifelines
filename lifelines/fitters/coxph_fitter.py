@@ -1659,94 +1659,53 @@ See https://stats.stackexchange.com/q/11109/11867 for more.\n",
 
         X = X.values
         T = T.values
-        E = E.values
+        E = E.values.astype(bool)
         weights = weights.values
 
         n, d = X.shape
-        hessian = zeros((d, d))
-        gradient = zeros((d,))
-        log_lik = 0
-
-        # Init risk and tie sums to zero
-        x_death_sum = zeros((d,))
-        risk_phi, tie_phi = 0, 0
-        risk_phi_x, tie_phi_x = zeros((d,)), zeros((d,))
-        risk_phi_x_x, tie_phi_x_x = zeros((d, d)), zeros((d, d))
-
-        # Init number of ties and weights
-        weight_count = 0.0
-        tied_death_counts = 0
         scores = weights * exp(dot(X, beta))
 
-        phi_x_is = scores[:, None] * X
-        phi_x_x_i = np.empty((d, d))
+        # T is sorted, so the rows of each unique time are contiguous.
+        starts = np.flatnonzero(np.r_[True, T[1:] != T[:-1]])
+        group = np.cumsum(np.r_[True, T[1:] != T[:-1]]) - 1
 
-        # Iterate backwards to utilize recursive relationship
-        for i in range(n - 1, -1, -1):
-            # Doing it like this to preserve shape
-            ti = T[i]
-            ei = E[i]
-            xi = X[i]
-            w = weights[i]
+        def sum_by_time(values):
+            return np.add.reduceat(values, starts, axis=0)
 
-            # Calculate phi values
-            phi_i = scores[i]
-            phi_x_i = phi_x_is[i]
-            # https://stackoverflow.com/a/51481295/1895939
-            phi_x_x_i = multiply.outer(xi, phi_x_i)
+        def risk_set_sum(values):
+            # sum over the subjects with time >= the time of each group
+            return np.cumsum(sum_by_time(values)[::-1], axis=0)[::-1]
 
-            # Calculate sums of Risk set
-            risk_phi = risk_phi + phi_i
-            risk_phi_x = risk_phi_x + phi_x_i
-            risk_phi_x_x = risk_phi_x_x + phi_x_x_i
+        event_scores = scores * E
+        risk_phi, risk_phi_x = risk_set_sum(scores), risk_set_sum(scores[:, None] * X)
+        tie_phi, tie_phi_x = sum_by_time(event_scores), sum_by_time(event_scores[:, None] * X)
+        death_counts = sum_by_time(E.astype(int))
+        weighted_death_counts = sum_by_time(weights * E)
+        x_death_sums = sum_by_time((weights * E)[:, None] * X)
 
-            # Calculate sums of Ties, if this is an event
-            if ei:
-                x_death_sum = x_death_sum + w * xi
-                tie_phi = tie_phi + phi_i
-                tie_phi_x = tie_phi_x + phi_x_i
-                tie_phi_x_x = tie_phi_x_x + phi_x_x_i
+        # One row for each event: Efron's fraction l / death_count of its group's tied deaths, with
+        # l = 0, ..., death_count - 1, is removed from the risk set.
+        event_groups = np.repeat(np.arange(len(starts)), death_counts)
+        first_of_group = np.repeat(np.cumsum(death_counts) - death_counts, death_counts)
+        increasing_proportion = (arange(len(event_groups)) - first_of_group) / death_counts[event_groups]
+        phi = risk_phi[event_groups] - increasing_proportion * tie_phi[event_groups]
+        numer = risk_phi_x[event_groups] - increasing_proportion[:, None] * tie_phi_x[event_groups]
+        summand = numer / phi[:, None]
+        # each row is weighted by the average weight of the tied deaths of its group
+        row_weight = (weighted_death_counts / np.maximum(death_counts, 1))[event_groups]
 
-                # Keep track of count
-                tied_death_counts += 1
-                weight_count += w
+        gradient = x_death_sums.sum(0) - row_weight @ summand
+        log_lik = dot(x_death_sums.sum(0), beta) - row_weight @ log(phi)
 
-            if i > 0 and T[i - 1] == ti:
-                # There are more ties/members of the risk set
-                continue
-            elif tied_death_counts == 0:
-                # Only censored with current time, move on
-                continue
-
-            # There was at least one event and no more ties remain. Time to sum.
-            # This code is near identical to the _batch algorithm below. In fact, see _batch for comments.
-            weighted_average = weight_count / tied_death_counts
-
-            if tied_death_counts > 1:
-                increasing_proportion = arange(tied_death_counts) / tied_death_counts
-                denom = 1.0 / (risk_phi - increasing_proportion * tie_phi)
-                numer = risk_phi_x - multiply.outer(increasing_proportion, tie_phi_x)
-                a1 = einsum("ab,i->ab", risk_phi_x_x, denom) - einsum("ab,i->ab", tie_phi_x_x, increasing_proportion * denom)
-            else:
-                denom = 1.0 / np.array([risk_phi])
-                numer = risk_phi_x
-                a1 = risk_phi_x_x * denom
-
-            summand = numer * denom[:, None]
-            a2 = summand.T.dot(summand)
-
-            gradient = gradient + x_death_sum - weighted_average * summand.sum(0)
-
-            log_lik = log_lik + dot(x_death_sum, beta) + weighted_average * log(denom).sum()
-            hessian = hessian + weighted_average * (a2 - a1)
-
-            # reset tie values
-            tied_death_counts = 0
-            weight_count = 0.0
-            x_death_sum = zeros((d,))
-            tie_phi = 0
-            tie_phi_x = zeros((d,))
-            tie_phi_x_x = zeros((d, d))
+        # The second order term of the hessian, sum(row_weight * (risk_phi_x_x - proportion *
+        # tie_phi_x_x) / phi), is accumulated per subject instead of per group: each subject is in the
+        # risk set of every earlier group, and each event is in the ties of its own group.
+        risk_coefficient = np.cumsum(np.bincount(event_groups, weights=row_weight / phi, minlength=len(starts)))
+        tie_coefficient = np.bincount(event_groups, weights=row_weight * increasing_proportion / phi, minlength=len(starts))
+        subject_coefficient = scores * (risk_coefficient[group] - E * tie_coefficient[group])
+        a1 = (X * subject_coefficient[:, None]).T @ X
+        a2 = (summand * row_weight[:, None]).T @ summand
+        hessian = a2 - a1
 
         return hessian, gradient, log_lik
 

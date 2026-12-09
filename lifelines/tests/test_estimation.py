@@ -2933,6 +2933,63 @@ class TestCoxPHFitter_SemiParametric:
         beta = beta + u / l[0]
         assert np.abs(beta - -0.0335) < 0.01
 
+    @staticmethod
+    def _random_sorted_data(seed, weighted):
+        rng = np.random.default_rng(seed)
+        n, d = int(rng.integers(2, 300)), int(rng.integers(1, 5))
+        X = pd.DataFrame(np.round(rng.normal(size=(n, d)), seed % 3))
+        T = pd.Series(np.round(rng.exponential(5, n), seed % 3))
+        E = pd.Series(rng.random(n) < rng.uniform(0.05, 1))
+        weights = pd.Series(rng.uniform(0.5, 3, n) if weighted else np.ones(n))
+        order = np.argsort(T.values, kind="stable")
+        X, T, E, weights = (a.iloc[order].reset_index(drop=True) for a in (X, T, E, weights))
+        return X, T, E, weights, rng.normal(size=d) * 0.5
+
+    @pytest.mark.parametrize("seed", range(20))
+    @pytest.mark.parametrize("weighted", [False, True])
+    def test_single_efron_log_likelihood_matches_loop_over_times(self, seed, weighted, cph):
+        X, T, E, weights, beta = self._random_sorted_data(seed, weighted)
+        scores = weights.values * np.exp(X.values @ beta)
+
+        expected = 0.0
+        for t in np.unique(T[E]):
+            deaths = (T.values == t) & E.values
+            n_deaths = deaths.sum()
+            risk = scores[T.values >= t].sum()
+            tied = scores[deaths].sum()
+            average_weight = weights.values[deaths].sum() / n_deaths
+            expected += (weights.values[deaths, None] * X.values[deaths]).sum(0) @ beta
+            expected -= average_weight * np.log(risk - np.arange(n_deaths) / n_deaths * tied).sum()
+
+        log_lik = cph._get_efron_values_single(X, T, E, weights, None, beta)[2]
+        npt.assert_allclose(log_lik, expected, rtol=1e-10, atol=1e-10)
+
+    @pytest.mark.parametrize("seed", range(20))
+    @pytest.mark.parametrize("weighted", [False, True])
+    def test_single_efron_derivatives_are_consistent_with_log_likelihood(self, seed, weighted, cph):
+        X, T, E, weights, beta = self._random_sorted_data(seed, weighted)
+
+        def values(b):
+            return cph._get_efron_values_single(X, T, E, weights, None, b)
+
+        eps = 1e-6
+        steps = np.eye(len(beta)) * eps
+        gradient = [(values(beta + s)[2] - values(beta - s)[2]) / (2 * eps) for s in steps]
+        hessian = [(values(beta + s)[1] - values(beta - s)[1]) / (2 * eps) for s in steps]
+
+        npt.assert_allclose(values(beta)[1], gradient, rtol=1e-5, atol=1e-5)
+        npt.assert_allclose(values(beta)[0], hessian, rtol=1e-5, atol=1e-5)
+
+    def test_single_efron_without_events(self, cph):
+        X = pd.DataFrame({"x": [0.5, 1.0, 2.0]})
+        T = pd.Series([1.0, 2.0, 2.0])
+        E = pd.Series([False, False, False])
+        weights = pd.Series(np.ones(3))
+        hessian, gradient, log_lik = cph._get_efron_values_single(X, T, E, weights, None, np.array([0.1]))
+        npt.assert_array_equal(hessian, [[0.0]])
+        npt.assert_array_equal(gradient, [0.0])
+        assert log_lik == 0
+
     def test_efron_newtons_method(self, data_nus, cph):
         cph._batch_mode = False
         newton = cph._newton_raphson_for_efron_model
