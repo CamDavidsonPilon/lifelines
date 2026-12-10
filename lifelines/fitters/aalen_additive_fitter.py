@@ -217,7 +217,6 @@ class AalenAdditiveFitter(RegressionFitter):
         # iterate over all the unique death times
         unique_death_times = np.sort(np.unique(T[E]))
         n_deaths = unique_death_times.shape[0]
-        total_observed_exits = 0
 
         hazards_ = np.zeros((n_deaths, d))
         variance_hazards_ = np.zeros((n_deaths, d))
@@ -230,8 +229,10 @@ class AalenAdditiveFitter(RegressionFitter):
 
         for i, t in enumerate(unique_death_times):
 
-            exits = T == t
-            deaths = exits & E
+            # remove subjects that exited (died or were censored) before t from the risk set.
+            at_risk = T >= t
+            X[~at_risk, :] = 0
+            deaths = (T == t) & E
             try:
                 v, V = lr(X, W * deaths, c1=self.coef_penalizer, c2=self.smoothing_penalizer, offset=v, ix=deaths)
             except LinAlgError:
@@ -246,20 +247,16 @@ class AalenAdditiveFitter(RegressionFitter):
 
             variance_hazards_[i, :] = (V**2).sum(1)
 
-            X[exits, :] = 0
-
             if show_progress and i % int((n_deaths / 10)) == 0:
                 print("\rIteration %d/%d, seconds_since_start = %.2f" % (i + 1, n_deaths, time.time() - start))
 
             last_iteration = i + 1
             # terminate early when there are less than (3 * d) subjects left, where d does not include the intercept.
             # the value 3 if from R survival lib.
-            if (3 * (d - 1)) >= n - total_observed_exits:
+            if (3 * (d - 1)) >= at_risk.sum():
                 if show_progress:
                     print("Terminating early due to too few subjects remaining. This is expected behaviour.")
                 break
-
-            total_observed_exits += exits.sum()
 
         if show_progress:
             print("Convergence completed.")

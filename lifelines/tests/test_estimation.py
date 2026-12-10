@@ -4946,6 +4946,57 @@ class TestAalenAdditiveFitter:
         aaf.fit(regression_dataset, "T", "E")
         npt.assert_allclose(aaf.summary["slope(coef)"], [0.05141401, 0.01059746, 0.03923360, 0.07753566])
 
+    @staticmethod
+    def _risk_set_cumulative_coefficients(T, E, X):
+        # reference: at each death time t, the increment is the least squares fit of dN(t)
+        # on the covariates of the subjects still at risk, T_i >= t.
+        increments = []
+        for t in np.sort(np.unique(T[E])):
+            at_risk = T >= t
+            dN = ((T == t) & E).astype(float)
+            increments.append(np.linalg.lstsq(X[at_risk], dN[at_risk], rcond=None)[0])
+        return np.cumsum(increments, axis=0)
+
+    def test_censored_subjects_are_removed_from_risk_set(self):
+        # https://github.com/CamDavidsonPilon/lifelines/issues/1749
+        df = pd.DataFrame(
+            [
+                (0.5, 0, 10.0),
+                (1.0, 1, 0.0),
+                (2.0, 1, 1.0),
+                (3.0, 1, 0.0),
+                (4.0, 0, 1.0),
+                (4.0, 0, 0.0),
+                (4.0, 0, 1.0),
+                (4.0, 0, 0.0),
+            ],
+            columns=["T", "E", "x"],
+        )
+        aaf = AalenAdditiveFitter(coef_penalizer=0.0).fit(df, "T", "E")
+        expected = np.array([[-0.25, 0.25], [1 / 12, 0.25], [-0.25, 7 / 12]])
+        npt.assert_allclose(aaf.cumulative_hazards_[["x", "Intercept"]].values, expected, atol=1e-10)
+
+        T, E = df["T"].values, df["E"].values.astype(bool)
+        reference = self._risk_set_cumulative_coefficients(T, E, np.c_[df["x"].values, np.ones(len(df))])
+        npt.assert_allclose(aaf.cumulative_hazards_[["x", "Intercept"]].values, reference, atol=1e-10)
+
+    def test_cumulative_coefficients_match_risk_set_least_squares_with_censoring(self):
+        rng = np.random.RandomState(1749)
+        n = 60
+        x1, x2 = rng.normal(size=n), rng.uniform(size=n)
+        death_times = rng.exponential(1 / (0.5 + 0.2 * x2 + 0.1 * np.abs(x1)))
+        censor_times = rng.exponential(2.0, size=n)
+        # rounding creates ties, including censorings at death times
+        T = np.round(np.minimum(death_times, censor_times), 1)
+        E = death_times <= censor_times
+        df = pd.DataFrame({"T": T, "E": E.astype(int), "x1": x1, "x2": x2})
+
+        aaf = AalenAdditiveFitter(coef_penalizer=0.0).fit(df, "T", "E")
+        reference = self._risk_set_cumulative_coefficients(T, E, np.c_[x1, x2, np.ones(n)])
+        k = aaf.cumulative_hazards_.shape[0]
+        assert k > 5
+        npt.assert_allclose(aaf.cumulative_hazards_[["x1", "x2", "Intercept"]].values, reference[:k], atol=1e-8)
+
     def test_penalizer_reduces_norm_of_hazards(self, rossi):
         from numpy.linalg import norm
 
