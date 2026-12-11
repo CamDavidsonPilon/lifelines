@@ -3466,6 +3466,29 @@ class TestCoxPHFitter:
             warnings.simplefilter("error")
             cph.compute_residuals(rossi, "martingale")
 
+    def test_stratified_concordance_score_counts_only_within_stratum_pairs(self):
+        df = pd.DataFrame({"t": range(1, 9), "s": [0] * 4 + [1] * 4, "x": [3, 1, 2, 0] * 2})
+        model = CoxPHFitter().fit(df, "t", strata="s")
+        # Each stratum has five concordant pairs and one discordant pair.
+        for offset in (0, 5, -5):
+            test = df.assign(x=df.x + offset * df.s)
+            npt.assert_allclose(model.score(test, "concordance_index"), 10 / 12)
+
+    def test_stratified_concordance_score_pools_pair_counts(self):
+        train = pd.DataFrame({"t": range(1, 9), "a": [0] * 4 + [1] * 4, "b": 0, "x": [3, 1, 2, 0] * 2, "e": 1})
+        model = CoxPHFitter().fit(train, "t", "e", strata=["a", "b"])
+        test = pd.DataFrame(
+            {
+                "t": [1, 2, 3, 1, 2, 4],
+                "a": [0, 0, 0, 0, 0, 1],
+                "b": [0, 0, 0, 1, 1, 0],
+                "x": [3, 2, 2, 0, 1, 0],
+                "e": [1, 1, 0, 1, 1, 1],
+            }
+        )
+        # Two concordant pairs and a tied prediction, one discordant pair, then a singleton.
+        npt.assert_allclose(model.score(test, "concordance_index"), 2.5 / 4)
+
     def test_that_adding_strata_will_change_c_index(self, cph, rossi):
         """
         df = read.csv('~/code/lifelines/lifelines/datasets/rossi.csv')

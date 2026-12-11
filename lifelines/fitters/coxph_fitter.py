@@ -16,7 +16,12 @@ import pandas as pd
 from autograd import elementwise_grad
 from autograd import numpy as anp
 
-from lifelines.utils.concordance import _concordance_summary_statistics, _concordance_ratio, concordance_index
+from lifelines.utils.concordance import (
+    _concordance_summary_statistics,
+    _concordance_ratio,
+    _preprocess_scoring_data,
+    concordance_index,
+)
 from lifelines.fitters import RegressionFitter, SemiParametricRegressionFitter, ParametricRegressionFitter
 from lifelines.fitters.mixins import SplineFitterMixin, ProportionalHazardMixin
 from lifelines.statistics import _chisq_test_p_value, StatisticalResult
@@ -2670,7 +2675,7 @@ See https://stats.stackexchange.com/q/11109/11867 for more.\n",
         scoring_method: str
             one of {'log_likelihood', 'concordance_index'}
             log_likelihood: returns the average unpenalized partial log-likelihood.
-            concordance_index: returns the concordance-index
+            concordance_index: returns the concordance-index, pooling comparable pairs within strata.
 
         Examples
         ---------
@@ -2693,7 +2698,10 @@ See https://stats.stackexchange.com/q/11109/11867 for more.\n",
         if self.strata:
             df = df.set_index(self.strata)
 
-        df = df.sort_values([col for col in [self.duration_col, self.event_col] if (col is not None)])
+        # Concordance sorts pairs internally. Keep the input order for prediction
+        # so a preliminary time sort cannot perturb ties through roundoff.
+        if not self.strata or scoring_method != "concordance_index":
+            df = df.sort_values([col for col in [self.duration_col, self.event_col] if (col is not None)])
         T = df.pop(self.duration_col).astype(float)
         E = (
             df.pop(self.event_col)
@@ -2718,12 +2726,30 @@ See https://stats.stackexchange.com/q/11109/11867 for more.\n",
             return ll_ / df.shape[0]
 
         elif scoring_method == "concordance_index":
+            if self.strata:
+                hazards = self.predict_partial_hazard(df.reset_index(drop=True))
+                times, risks, events = _preprocess_scoring_data(T, hazards, E)
+                predictions = pd.DataFrame({"T": times, "E": events, "P": risks}, index=T.index)
+                return self._stratified_concordance_index(predictions)
             predictions = -self.predict_partial_hazard(df)
-            # TODO: move strata logic into concordance_index.
             return concordance_index(T, predictions, event_observed=E)
 
         else:
             raise NotImplementedError()
+
+    def _stratified_concordance_index(self, predictions):
+        # https://stats.stackexchange.com/questions/133817/stratified-concordance-index-survivalsurvconcordance
+        num_correct, num_tied, num_pairs = 0, 0, 0
+        for _, _df in predictions.groupby(level=self.strata):
+            if _df.shape[0] == 1:
+                continue
+            _num_correct, _num_tied, _num_pairs = _concordance_summary_statistics(
+                _df["T"].values, -_df["P"].values, _df["E"].values
+            )
+            num_correct += _num_correct
+            num_tied += _num_tied
+            num_pairs += _num_pairs
+        return _concordance_ratio(num_correct, num_tied, num_pairs)
 
     @property
     def concordance_index_(self) -> float:
@@ -2743,25 +2769,14 @@ See https://stats.stackexchange.com/q/11109/11867 for more.\n",
 
         if not hasattr(self, "_concordance_index_"):
             if self.strata:
-                # https://stats.stackexchange.com/questions/133817/stratified-concordance-index-survivalsurvconcordance
-                num_correct, num_tied, num_pairs = 0, 0, 0
-                for _, _df in self._predicted_partial_hazards_.groupby(self.strata):
-                    if _df.shape[0] == 1:
-                        continue
-                    _num_correct, _num_tied, _num_pairs = _concordance_summary_statistics(
-                        _df["T"].values, -_df["P"].values, _df["E"].values
-                    )
-                    num_correct += _num_correct
-                    num_tied += _num_tied
-                    num_pairs += _num_pairs
+                self._concordance_index_ = self._stratified_concordance_index(self._predicted_partial_hazards_)
             else:
                 df = self._predicted_partial_hazards_
                 num_correct, num_tied, num_pairs = _concordance_summary_statistics(
                     df["T"].values, -df["P"].values, df["E"].values
                 )
 
-            self._concordance_index_ = _concordance_ratio(num_correct, num_tied, num_pairs)
-            return self.concordance_index_
+                self._concordance_index_ = _concordance_ratio(num_correct, num_tied, num_pairs)
         return self._concordance_index_
 
     @property
