@@ -30,6 +30,18 @@ def test_unequal_intensity_with_random_data():
     assert test_result.p_value < 0.05
 
 
+def test_multivariate_logrank_weights_follow_row_order():
+    df = pd.DataFrame(
+        {"time": [1, 2, 3, 4], "group": [0, 1, 0, 1], "weight": [1, 2, 3, 4]},
+        index=[2, 0, 1, 3],
+    )
+    expanded = df.loc[df.index.repeat(df["weight"])]
+    expected = stats.multivariate_logrank_test(expanded["time"], expanded["group"])
+    for weights in (df["weight"], df["weight"].tolist(), df["weight"].values):
+        result = stats.multivariate_logrank_test(df["time"], df["group"], weights=weights)
+        assert result.test_statistic == pytest.approx(expected.test_statistic)
+
+
 def test_logrank_test_output_against_R_1():
     df = load_g3()
     ix = df["group"] == "RIT"

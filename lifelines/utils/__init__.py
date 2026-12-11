@@ -406,8 +406,8 @@ def group_survival_table_from_events(
 
     assert n == np.max(birth_times.shape), "inputs must be of the same length."
 
-    groups, durations, event_observed, birth_times = [
-        pd.Series(np.asarray(vector).reshape(n)) for vector in [groups, durations, event_observed, birth_times]
+    groups, durations, event_observed, birth_times, weights = [
+        pd.Series(np.asarray(vector).reshape(n)) for vector in [groups, durations, event_observed, birth_times, weights]
     ]
     unique_groups = groups.unique()
 
