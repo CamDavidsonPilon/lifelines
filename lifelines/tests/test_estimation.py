@@ -4190,6 +4190,86 @@ log-likelihood ratio test = 33.27 on 7 df
         expected = pd.Series({"var": 0.643})
         assert_series_equal(cph.summary["se(coef)"], expected, atol=0.01, check_names=False)
 
+    def test_cluster_robust_se_split_invariance_with_entry_col(self):
+        # Regression test for https://github.com/CamDavidsonPilon/lifelines/issues/1706
+        rng = np.random.RandomState(42)
+        n = 100
+        x = rng.randn(n)
+        t = -np.log(rng.rand(n)) / (0.1 * np.exp(0.5 * x))
+        c = rng.exponential(15.0, size=n)
+        time, event = np.minimum(t, c), (t <= c).astype(int)
+        cols = ["id", "start", "stop", "event", "x"]
+        df_1 = pd.DataFrame({"id": np.arange(n), "start": 0.0, "stop": time, "event": event, "x": x})
+
+        def fit(df, **kw):
+            return CoxPHFitter().fit(df, duration_col="stop", event_col="event", cluster_col="id", **kw)
+
+        def split_rows(cuts_for):
+            rows = []
+            for i in range(n):
+                cuts = cuts_for(i)
+                m = len(cuts) - 1
+                rows.extend((i, cuts[j], cuts[j + 1], event[i] if j == m - 1 else 0, x[i]) for j in range(m))
+            return pd.DataFrame(rows, columns=cols)
+
+        cph_no_entry, cph_1 = fit(df_1.drop(columns=["start"])), fit(df_1, entry_col="start")
+        ev_t = np.sort(np.unique(time[event == 1]))
+        df_5 = split_rows(lambda i: np.linspace(0.0, time[i], 6))
+        df_ev = split_rows(lambda i: [0.0, *ev_t[(ev_t > 0.0) & (ev_t < time[i])][::10], time[i]])
+        for cph in (cph_no_entry, fit(df_5, entry_col="start"), fit(df_ev, entry_col="start")):
+            assert_series_equal(cph.params_, cph_1.params_, rtol=1e-12, atol=1e-12)
+            assert_series_equal(cph.standard_errors_, cph_1.standard_errors_, rtol=1e-12, atol=1e-12)
+
+    def test_robust_se_delayed_entry_ties_weights_strata_and_dfbeta(self):
+        # Delayed entry (> 0), tied event times, non-unit weights, strata (incl. zero-event stratum), and dfbeta check
+        df_single = pd.DataFrame(
+            {
+                "id": range(10),
+                "start": [0.0, 0.0, 1.0, 2.0, 0.5, 3.0, 0.0, 1.5, 0.0, 1.0],
+                "stop": [2.0, 2.0, 4.0, 5.0, 4.0, 6.0, 5.0, 6.0, 3.0, 5.0],
+                "event": [1, 1, 1, 0, 1, 1, 1, 0, 0, 0],
+                "x1": [0.2, 1.5, -0.4, 0.8, 1.1, -0.9, 0.3, -0.2, 0.4, -0.7],
+                "x2": [-0.5, 0.3, 1.2, -0.7, 0.4, 0.9, -1.1, 0.6, 0.1, -0.3],
+                "w": [1.0, 2.0, 0.5, 1.5, 1.0, 1.2, 0.8, 1.0, 1.0, 1.5],
+                "stratum": [0, 0, 0, 0, 0, 0, 0, 0, 1, 1],
+            }
+        )
+        rows = [
+            (r.id, c[j], c[j + 1], r.event if j == 2 else 0, r.x1, r.x2, r.w, r.stratum)
+            for r in df_single.itertuples(index=False)
+            for c in [np.linspace(r.start, r.stop, 4)]
+            for j in range(3)
+        ]
+        kw = {"duration_col": "stop", "event_col": "event", "entry_col": "start", "weights_col": "w", "robust": True}
+        opts = {"precision": 1e-12, "r_precision": 1e-14}
+        cph_single = CoxPHFitter().fit(df_single, strata=["stratum"], cluster_col="id", fit_options=opts, **kw)
+        df_split = pd.DataFrame(rows, columns=df_single.columns)
+        cph_split = CoxPHFitter().fit(df_split, strata=["stratum"], cluster_col="id", fit_options=opts, **kw)
+        assert_series_equal(cph_split.params_, cph_single.params_, rtol=1e-10, atol=1e-10)
+        assert_series_equal(cph_split.standard_errors_, cph_single.standard_errors_, rtol=1e-10, atol=1e-10)
+
+        df_s0 = df_single[df_single["stratum"] == 0].drop(columns=["stratum", "id"]).reset_index(drop=True)
+        cph_s0 = CoxPHFitter().fit(df_s0, fit_options=opts, **kw)
+        X, T, E, W, entries, orig_idx, _ = cph_s0._preprocess_dataframe(df_s0)
+        Xn = pd.DataFrame(normalize(X.values, cph_s0._norm_mean.values, cph_s0._norm_std.values), X.index, X.columns)
+        npt.assert_allclose(
+            cph_s0._compute_score(Xn, T, E, W, entries=entries).sum(axis=0).values, [0.0, 0.0], atol=1e-7
+        )
+
+        dfbeta_analytic = cph_s0._compute_delta_beta(Xn, T, E, W, entries=entries).values
+        eps, df_sorted = 1e-6, df_s0.loc[orig_idx].reset_index(drop=True)
+        dfbeta_fd = np.zeros_like(dfbeta_analytic)
+        for i in range(len(df_sorted)):
+            df_p, df_m = df_sorted.copy(), df_sorted.copy()
+            df_p.loc[i, "w"] += eps
+            df_m.loc[i, "w"] -= eps
+            bp = CoxPHFitter().fit(df_p, fit_options=opts, **kw).params_.values
+            bm = CoxPHFitter().fit(df_m, fit_options=opts, **kw).params_.values
+            dfbeta_fd[i] = df_sorted.loc[i, "w"] * (bp - bm) / (2 * eps)
+        npt.assert_allclose(dfbeta_analytic, dfbeta_fd, rtol=1e-5, atol=1e-6)
+        se_fd = np.sqrt((dfbeta_fd.T @ dfbeta_fd).diagonal())
+        npt.assert_allclose(cph_s0.standard_errors_.values, se_fd, rtol=1e-5, atol=1e-6)
+
     def test_robust_errors_with_less_trivial_weights_is_the_same_as_R(self, regression_dataset):
         """
         df <- data.frame(
