@@ -1278,7 +1278,7 @@ class SemiParametricPHFitter(ProportionalHazardMixin, SemiParametricRegressionFi
                 .set_index(X.index)
             )
 
-        self.standard_errors_ = self._compute_standard_errors(X_norm, T, E, weights)
+        self.standard_errors_ = self._compute_standard_errors(X_norm, T, E, weights, entries=entries)
         self.confidence_intervals_ = self._compute_confidence_intervals()
         self.baseline_survival_ = self._compute_baseline_survival()
 
@@ -2056,13 +2056,19 @@ See https://stats.stackexchange.com/q/11109/11867 for more.\n",
         return schoenfeld_residuals[::-1]
 
     def _compute_delta_beta(
-        self, X: DataFrame, T: Series, E: Series, weights: Series, index: Optional[Index] = None
+        self,
+        X: DataFrame,
+        T: Series,
+        E: Series,
+        weights: Series,
+        index: Optional[Index] = None,
+        entries: Optional[Series] = None,
     ) -> pd.DataFrame:
         """
         approximate change in betas as a result of excluding ith row. Good for finding outliers / specific
         subjects that influence the model disproportionately. Good advice: don't drop these outliers, model them.
         """
-        score_residuals = self._compute_score(X, T, E, weights, index=index)
+        score_residuals = self._compute_score(X, T, E, weights, index=index, entries=entries)
 
         d = X.shape[1]
         scaled_variance_matrix = self.variance_matrix_ * np.tile(self._norm_std.values, (d, 1)).T
@@ -2072,7 +2078,15 @@ See https://stats.stackexchange.com/q/11109/11867 for more.\n",
 
         return delta_betas
 
-    def _compute_score(self, X: DataFrame, T: Series, E: Series, weights: Series, index: Optional[Index] = None) -> pd.DataFrame:
+    def _compute_score(
+        self,
+        X: DataFrame,
+        T: Series,
+        E: Series,
+        weights: Series,
+        index: Optional[Index] = None,
+        entries: Optional[Series] = None,
+    ) -> pd.DataFrame:
 
         _, d = X.shape
 
@@ -2080,58 +2094,117 @@ See https://stats.stackexchange.com/q/11109/11867 for more.\n",
             score_residuals = np.empty((0, d))
 
             for score_residuals_in_strata in self._partition_by_strata_and_apply(
-                X, T, E, weights, None, self._compute_score_within_strata
+                X, T, E, weights, entries, self._compute_score_within_strata
             ):
                 score_residuals = np.append(score_residuals, score_residuals_in_strata, axis=0)
 
         else:
-            score_residuals = self._compute_score_within_strata(X, T, E, weights, None)
+            score_residuals = self._compute_score_within_strata(X, T, E, weights, entries)
 
         return pd.DataFrame(score_residuals, columns=self.params_.index, index=index)
 
-    def _compute_score_within_strata(self, X: DataFrame, _T: Series, E: Series, weights: Series, entries: None) -> ndarray:
+    def _compute_score_within_strata(
+        self, X: DataFrame, T: Series, E: Series, weights: Series, entries: Optional[Series] = None
+    ) -> ndarray:
         # https://www.stat.tamu.edu/~carroll/ftp/gk001.pdf
         # lin1989
         # https://www.ics.uci.edu/~dgillen/STAT255/Handouts/lecture10.pdf
-        # Assumes X already sorted by T with strata
-        # TODO: doesn't handle ties.
-        # TODO: _T unused
+        # Therneau & Grambsch (2000), Section 4.5 (Efron counting-process score residuals).
+        # Assumes X, T, E, weights, entries are sorted ascending by T within strata.
 
-        X = X.values
-        E = E.values
-        weights = weights.values
+        X = np.asarray(X)
+        T = np.asarray(T)
+        E = np.asarray(E, dtype=bool)
+        weights = np.asarray(weights)
+        entries_values = np.asarray(entries) if entries is not None else None
 
         n, d = X.shape
 
+        if n == 0 or d == 0 or not np.any(E):
+            return zeros((n, d))
+
         # we already unnormalized the betas in `fit`, so we need normalize them again since X is
         # normalized.
-        beta = self.params_.values * self._norm_std
-
-        E = E.astype(int)
-        score_residuals = zeros((n, d))
+        beta = self.params_.values * self._norm_std.values
 
         phi_s = exp(dot(X, beta))
+        w_phi = weights * phi_s
+        w_phi_x = w_phi[:, None] * X
 
-        # need to store these histories, as we access them often
-        # this is a reverse cumulative sum. See original code in https://github.com/CamDavidsonPilon/lifelines/pull/496/files#diff-81ee0759dbae0770e1a02cf17f4cfbb1R431
-        risk_phi_x_history = (X * (weights * phi_s)[:, None])[::-1].cumsum(0)[::-1]
-        risk_phi_history = (weights * phi_s)[::-1].cumsum()[::-1][:, None]
+        event_times = np.unique(T[E])
+        m_times = len(event_times)
 
-        # Iterate forwards
-        for i in range(0, n):
+        h = zeros(m_times)
+        h_x = zeros((m_times, d))
+        x_bar_death = zeros((m_times, d))
+        h_death_adj = zeros(m_times)
+        h_x_death_adj = zeros((m_times, d))
 
-            xi = X[i : i + 1]
-            phi_i = phi_s[i]
+        if entries_values is None:
+            # Reverse cumulative sum over T sorted ascending avoids subtraction cancellation.
+            rev_phi = w_phi[::-1].cumsum()[::-1]
+            rev_phi_x = w_phi_x[::-1].cumsum(0)[::-1]
 
-            score = -phi_i * (
-                (E[: i + 1] * weights[: i + 1] / risk_phi_history[: i + 1].T).T  # this is constant-ish, and could be cached
-                * (xi - risk_phi_x_history[: i + 1] / risk_phi_history[: i + 1])
-            ).sum(0)
+        left_indices = np.searchsorted(T, event_times, side="left")
+        right_indices = np.searchsorted(T, event_times, side="right")
 
-            if E[i]:
-                score = score + (xi - risk_phi_x_history[i] / risk_phi_history[i])
+        for k in range(m_times):
+            t = event_times[k]
+            lo = left_indices[k]
+            hi = right_indices[k]
 
-            score_residuals[i, :] = score
+            if entries_values is None:
+                risk_phi = rev_phi[lo]
+                risk_phi_x = rev_phi_x[lo]
+            else:
+                at_risk = entries_values[lo:] < t
+                risk_phi = w_phi[lo:][at_risk].sum()
+                risk_phi_x = w_phi_x[lo:][at_risk].sum(axis=0)
+
+            deaths_at_t = E[lo:hi]
+            tied_count = int(deaths_at_t.sum())
+            weight_count = weights[lo:hi][deaths_at_t].sum()
+            weighted_average = weight_count / tied_count
+
+            if tied_count > 1:
+                tie_phi = w_phi[lo:hi][deaths_at_t].sum()
+                tie_phi_x = w_phi_x[lo:hi][deaths_at_t].sum(axis=0)
+                increasing_proportion = arange(tied_count) / tied_count
+                denom = 1.0 / (risk_phi - increasing_proportion * tie_phi)
+                numer = risk_phi_x[None, :] - multiply.outer(increasing_proportion, tie_phi_x)
+                x_bars = numer * denom[:, None]
+
+                x_bar_death[k] = x_bars.mean(axis=0)
+                h[k] = weighted_average * denom.sum()
+                h_x[k] = weighted_average * (denom[:, None] * x_bars).sum(axis=0)
+                h_death_adj[k] = weighted_average * (increasing_proportion * denom).sum()
+                h_x_death_adj[k] = weighted_average * ((increasing_proportion * denom)[:, None] * x_bars).sum(axis=0)
+            else:
+                inv_risk_phi = 1.0 / risk_phi
+                x_bar = risk_phi_x * inv_risk_phi
+                x_bar_death[k] = x_bar
+                h[k] = weighted_average * inv_risk_phi
+                h_x[k] = weighted_average * inv_risk_phi * x_bar
+
+        cum_h = zeros(m_times + 1)
+        cum_h[1:] = np.cumsum(h)
+        cum_h_x = zeros((m_times + 1, d))
+        cum_h_x[1:] = np.cumsum(h_x, axis=0)
+
+        if entries_values is None:
+            start_idx = zeros(n, dtype=np.intp)
+        else:
+            start_idx = np.searchsorted(event_times, entries_values, side="right")
+        end_idx = np.searchsorted(event_times, T, side="right")
+
+        dh = cum_h[end_idx] - cum_h[start_idx]
+        dh_x = cum_h_x[end_idx] - cum_h_x[start_idx]
+        score_residuals = -phi_s[:, None] * (X * dh[:, None] - dh_x)
+
+        event_k = end_idx[E] - 1
+        score_residuals[E] += (X[E] - x_bar_death[event_k]) + phi_s[E, None] * (
+            X[E] * h_death_adj[event_k, None] - h_x_death_adj[event_k]
+        )
 
         return score_residuals * weights[:, None]
 
@@ -2147,16 +2220,28 @@ See https://stats.stackexchange.com/q/11109/11867 for more.\n",
         )
 
     def _compute_standard_errors(
-        self, X: Optional[DataFrame], T: Optional[Series], E: Optional[Series], weights: Optional[Series]
+        self,
+        X: Optional[DataFrame],
+        T: Optional[Series],
+        E: Optional[Series],
+        weights: Optional[Series],
+        entries: Optional[Series] = None,
     ) -> pd.Series:
         if self.robust or self.cluster_col:
-            se = np.sqrt(self._compute_sandwich_estimator(X, T, E, weights).diagonal())
+            se = np.sqrt(self._compute_sandwich_estimator(X, T, E, weights, entries=entries).diagonal())
         else:
             se = np.sqrt(self.variance_matrix_.values.diagonal())
         return pd.Series(se, name="se", index=self.params_.index)
 
-    def _compute_sandwich_estimator(self, X: DataFrame, T: Series, E: Series, weights: Series) -> ndarray:
-        delta_betas = self._compute_delta_beta(X, T, E, weights)
+    def _compute_sandwich_estimator(
+        self,
+        X: DataFrame,
+        T: Series,
+        E: Series,
+        weights: Series,
+        entries: Optional[Series] = None,
+    ) -> ndarray:
+        delta_betas = self._compute_delta_beta(X, T, E, weights, entries=entries)
 
         if self.cluster_col:
             delta_betas = delta_betas.groupby(self._clusters).sum()
