@@ -1664,6 +1664,11 @@ class TestParametricRegressionFitter:
         model = WeibullAFTFitter(fit_intercept=False).fit(rossi, "week", "arrest")
         npt.assert_allclose(model.AIC_, -2 * model.log_likelihood_ + 2 * model.summary.shape[0])
 
+    def test_BIC_on_models(self, rossi):
+        model = WeibullAFTFitter().fit(load_rossi(), "week", "arrest", ancillary=True)
+        n = model.event_observed.shape[0]
+        npt.assert_allclose(model.BIC_, -2 * model.log_likelihood_ + model.params_.shape[0] * np.log(n))
+
     def test_fit_options(self, rossi):
         model = WeibullAFTFitter(fit_intercept=False).fit(rossi, "week", "arrest", fit_options={"tol": 0.1})
         npt.assert_allclose(model.AIC_, -2 * model.log_likelihood_ + 2 * model.summary.shape[0])

@@ -1,5 +1,8 @@
 ## Changelog
 
+#### Unreleased
+ - Fix `BIC_` of regression fitters (e.g. `WeibullAFTFitter`) counting parameter families instead of fitted coefficients; it now uses the same count as `AIC_`.
+
 #### 0.30.3 - 2026-03-05
  - Revoke the 0.30.2 release and republish as 0.30.3.
  - Require Python >= 3.11 in package metadata.

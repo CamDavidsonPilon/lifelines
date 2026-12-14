@@ -2706,7 +2706,7 @@ class ParametricRegressionFitter(RegressionFitter):
 
     @property
     def BIC_(self) -> float:
-        return -2 * self.log_likelihood_ + len(self._fitted_parameter_names) * np.log(self.event_observed.shape[0])
+        return -2 * self.log_likelihood_ + self.params_.shape[0] * np.log(self.event_observed.shape[0])
 
 
 class ParametericAFTRegressionFitter(ParametricRegressionFitter):
