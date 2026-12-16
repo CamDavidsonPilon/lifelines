@@ -59,6 +59,12 @@ def lowess(x, y, f=2.0 / 3.0, iterations=1):
 
         residuals = y - yest
         s = np.median(np.abs(residuals))
+        if s == 0:
+            # With zero scale, only exact fits have positive bisquare weight.
+            if not np.any(residuals):
+                break
+            delta = (residuals == 0).astype(float)
+            continue
         delta = np.clip(residuals / (6.0 * s), -1, 1)
         delta = (1 - delta ** 2) ** 2
 

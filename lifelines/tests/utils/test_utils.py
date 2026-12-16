@@ -1067,7 +1067,11 @@ def test_lowess_bounds_and_singular_fallback():
     npt.assert_allclose(yest, y, atol=1e-12)
 
     # n = 2 with default f = 2/3 has ceil(4/3) == 2 == n
-    yest_two = lowess(np.array([0.0, 1.0]), np.array([3.0, 5.0]))
+    with np.errstate(divide="raise", invalid="raise"):
+        yest_two = lowess(np.array([0.0, 1.0]), np.array([3.0, 5.0]), iterations=3)
+        # The central observations fit exactly but two residuals are nonzero.
+        tied = lowess(np.zeros(5), np.array([1.0, 2.0, 2.0, 2.0, 3.0]), iterations=3)
+    npt.assert_allclose(tied, np.full(5, 2.0))
     npt.assert_allclose(yest_two, [3.0, 5.0], atol=1e-12)
 
     # Constant x makes the 2x2 local regression matrix singular;
