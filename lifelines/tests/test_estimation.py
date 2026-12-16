@@ -5717,6 +5717,16 @@ class TestAalenJohansenFitter:
         fitter.fit(duration, event_observed, event_of_interest=2)
         npt.assert_allclose(variance_from_sas, np.array(fitter.variance_))
 
+    @pytest.mark.parametrize("ci_labels", [None, ["lo", "hi"]])
+    def test_ci_labels_bound_the_estimate(self, ci_labels):
+        fitter = AalenJohansenFitter().fit(
+            np.arange(1, 11), [1] + [0] * 9, event_of_interest=1, label="cause", ci_labels=ci_labels
+        )
+        lower, upper = ci_labels or ["cause_lower_0.95", "cause_upper_0.95"]
+        for limits in (fitter.confidence_interval_, fitter.confidence_interval_cumulative_density_):
+            assert list(limits.columns) == [lower, upper]
+            assert limits.loc[1, lower] < fitter.cumulative_density_.iloc[1, 0] < limits.loc[1, upper]
+
     def test_ci_calculation_against_sas(self, fitter, duration, event_observed):
         ci_from_sas = np.array(
             [

@@ -95,7 +95,8 @@ class AalenJohansenFitter(NonParametricUnivariateFitter):
           alpha: the alpha value in the confidence intervals. Overrides the initializing
              alpha for this call to fit only.
           ci_labels: add custom column names to the generated confidence intervals
-                as a length-2 list: [<lower-bound name>, <upper-bound name>]. Default: <label>_lower_<1-alpha/2>
+                as a length-2 list: [<lower-bound name>, <upper-bound name>].
+                Defaults use <label>_lower_<1-alpha> and <label>_upper_<1-alpha>.
           weights: n array, or pd.Series, of length n, if providing a weighted dataset. For example, instead
               of providing every subject as a single element of `durations` and `event_observed`, one could
               weigh subject differently.
@@ -216,7 +217,7 @@ class AalenJohansenFitter(NonParametricUnivariateFitter):
         df["Ft"] = self.cumulative_density_
         df["lagS"] = lagged_survival.fillna(1)
         if ci_labels is None:
-            ci_labels = ["%s_upper_%g" % (self._label, ci), "%s_lower_%g" % (self._label, ci)]
+            ci_labels = ["%s_lower_%g" % (self._label, ci), "%s_upper_%g" % (self._label, ci)]
         assert len(ci_labels) == 2, "ci_labels should be a length 2 array."
 
         # Vectorized O(n) prefix sums for the three variance terms:
