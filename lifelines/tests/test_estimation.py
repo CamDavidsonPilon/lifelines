@@ -5641,18 +5641,22 @@ class TestAalenJohansenFitter:
     def kmfitter(self):
         return KaplanMeierFitter()
 
-    def test_jitter(self, fitter):
-        d = pd.Series([1, 1, 1])
-        e = fitter._jitter(durations=d, event=pd.Series([1, 1, 1]), jitter_level=0.01)
-
-        npt.assert_equal(np.any(np.not_equal(d, e)), True)
-
-    def test_tied_input_data(self, fitter):
-        # Based on new setup of ties, this counts as a valid tie
+    def test_tied_events_of_different_types_are_handled_exactly(self, fitter):
+        # An event of type 1 and one of type 2 at t=2. Reference values from R:
+        # survfit(Surv(t, factor(e)) ~ 1), state "2": pstate and std.err^2.
         d = [1, 2, 2, 4, 5, 6]
-        with pytest.warns(Warning, match="Tied event times"):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
             fitter.fit(durations=d, event_observed=[0, 1, 2, 1, 2, 0], event_of_interest=2)
-            npt.assert_equal(np.any(np.not_equal([0] + d, fitter.event_table.index)), True)
+        npt.assert_equal(np.asarray([0, 1, 2, 4, 5, 6]), np.asarray(fitter.event_table.index))
+        npt.assert_allclose(fitter.cumulative_density_["CIF_2"], [0, 0, 0.2, 0.2, 0.4, 0.4])
+        npt.assert_allclose(fitter.variance_, [0, 0, 0.032, 0.032, 0.048, 0.048])
+
+    def test_jitter_level_and_seed_are_deprecated(self):
+        with pytest.warns(DeprecationWarning, match="handled exactly"):
+            AalenJohansenFitter(jitter_level=0.01)
+        with pytest.warns(DeprecationWarning, match="handled exactly"):
+            AalenJohansenFitter(seed=0)
 
     def test_updated_input_ties(self, fitter):
         # Based on the new setup of ties, should not detect any ties as existing
