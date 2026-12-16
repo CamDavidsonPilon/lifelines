@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-from textwrap import dedent
 import numpy as np
 import pandas as pd
 import warnings
@@ -16,8 +15,9 @@ class AalenJohansenFitter(NonParametricUnivariateFitter):
     Meier estimator with competing risks as censored is akin to estimating the cumulative density if all competing risks
     had been prevented.
 
-    Aalen-Johansen cannot deal with tied times. We can get around this by randomly jittering the event times
-    slightly. This will be done automatically and generates a warning.
+    Tied times, including events of different types at the same time, are handled exactly: the estimate at a
+    time uses all the events at that time at once. The results match R's ``survfit`` and statsmodels'
+    ``CumIncidenceRight``.
 
 
     Parameters
@@ -25,11 +25,11 @@ class AalenJohansenFitter(NonParametricUnivariateFitter):
     alpha: float, option (default=0.05)
         The alpha value associated with the confidence intervals.
 
-    jitter_level: float, option (default=0.00001)
-        If tied event times are detected, event times are randomly changed by this factor.
+    jitter_level: deprecated
+        Has no effect. Tied event times used to be jittered; they are now handled exactly.
 
-    seed: int, option (default=None)
-        To produce replicate results with tied event times, the numpy.random.seed can be specified in the function.
+    seed: deprecated
+        Has no effect. It used to seed the jittering of tied event times.
 
     calculate_variance: bool, option (default=True)
         By default, AalenJohansenFitter calculates the variance and corresponding confidence intervals. Due to how the
@@ -59,10 +59,14 @@ class AalenJohansenFitter(NonParametricUnivariateFitter):
     Pharmacoepidemiology. Curr Epidemiol Rep. 2016;3(4):285-296.
     """
 
-    def __init__(self, jitter_level=0.0001, seed=None, alpha=0.05, calculate_variance=True, **kwargs):
+    def __init__(self, jitter_level=None, seed=None, alpha=0.05, calculate_variance=True, **kwargs):
         NonParametricUnivariateFitter.__init__(self, alpha=alpha, **kwargs)
-        self._jitter_level = jitter_level
-        self._seed = seed  # Seed is for the jittering process
+        if jitter_level is not None or seed is not None:
+            warnings.warn(
+                "Tied event times are now handled exactly, so `jitter_level` and `seed` have no effect "
+                "and will be removed in a future version.",
+                DeprecationWarning,
+            )
         self._calc_var = calculate_variance  # Optionally skips calculating variance to save time on bootstraps
 
     @CensoringType.right_censoring
@@ -105,21 +109,6 @@ class AalenJohansenFitter(NonParametricUnivariateFitter):
         self : AalenJohansenFitter
           self, with new properties like ``cumulative_incidence_``.
         """
-        # Checking for tied event times
-        ties = self._check_for_duplicates(durations=durations, events=event_observed)
-
-        if ties:
-            warnings.warn(
-                dedent(
-                    """Tied event times were detected. The Aalen-Johansen estimator cannot handle tied event times.
-                To resolve ties, data is randomly jittered."""
-                ),
-                Warning,
-            )
-            durations = self._jitter(
-                durations=pd.Series(durations), event=pd.Series(event_observed), jitter_level=self._jitter_level, seed=self._seed
-            )
-
         alpha = alpha if alpha else self.alpha
 
         # Creating label for event of interest & indicator for that event
@@ -167,27 +156,6 @@ class AalenJohansenFitter(NonParametricUnivariateFitter):
 
         self.confidence_interval_cumulative_density_ = self.confidence_interval_
         return self
-
-    def _jitter(self, durations, event, jitter_level, seed=None):
-        """Determine extent to jitter tied event times. Automatically called by fit if tied event times are detected
-        """
-        np.random.seed(seed)
-
-        if jitter_level <= 0:
-            raise ValueError("The jitter level is less than zero, please select a jitter value greater than 0")
-
-        event_times = durations[event != 0].copy()
-        n = event_times.shape[0]
-
-        # Determining extent to jitter event times up or down
-        shift = np.random.uniform(low=-1, high=1, size=n) * jitter_level
-        event_times += shift
-        durations_jitter = event_times.align(durations)[0].fillna(durations)
-
-        # Recursive call if event times are still tied after jitter
-        if self._check_for_duplicates(durations=durations_jitter, events=event):
-            return self._jitter(durations=durations_jitter, event=event, jitter_level=jitter_level, seed=seed)
-        return durations_jitter
 
     def _bounds(self, lagged_survival, alpha, ci_labels):
         """Bounds are based on pg 411 of "Modelling Survival Data in Medical Research" David Collett 3rd Edition, which
@@ -251,23 +219,6 @@ class AalenJohansenFitter(NonParametricUnivariateFitter):
         df[ci_labels[0]] = np.exp(-np.exp(df["F_transformed"] + zalpha * df["se_transformed"]))
         df[ci_labels[1]] = np.exp(-np.exp(df["F_transformed"] - zalpha * df["se_transformed"]))
         return df["variance"], df[ci_labels]
-
-    @staticmethod
-    def _check_for_duplicates(durations, events):
-        """Checks for duplicated event times in the data set. This is narrowed to detecting duplicated event times
-        where the events are of different types
-        """
-        # Setting up DataFrame to detect duplicates
-        df = pd.DataFrame({"t": durations, "e": events})
-
-        # Finding duplicated event times
-        dup_times = df.loc[df["e"] != 0, "t"].duplicated(keep=False)
-
-        # Finding duplicated events and event times
-        dup_events = df.loc[df["e"] != 0, ["t", "e"]].duplicated(keep=False)
-
-        # Detect duplicated times with different event types
-        return (dup_times & (~dup_events)).any()
 
     def plot_cumulative_density(self, **kwargs):
         """Plots a pretty figure of the model
