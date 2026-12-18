@@ -146,8 +146,10 @@ class LogLogisticAFTFitter(ParametericAFTRegressionFitter):
             return pd.Series(alpha_ * (1 / (p) - 1) ** (1 / beta_), index=_get_index(df))
         else:
             conditional_after = np.asarray(conditional_after)
-            S = 1 / (1 + (conditional_after / alpha_) ** beta_)
-            return pd.Series(alpha_ * (1 / (p * S) - 1) ** (1 / beta_) - conditional_after, index=_get_index(df))
+            # Scale both times before raising them to beta_ to avoid overflow.
+            scale = np.maximum(alpha_, conditional_after)
+            numerator = (conditional_after / scale) ** beta_ + (1 - p) * (alpha_ / scale) ** beta_
+            return pd.Series(scale * (numerator / p) ** (1 / beta_) - conditional_after, index=_get_index(df))
 
     def predict_expectation(self, df, ancillary=None) -> pd.Series:
         """
