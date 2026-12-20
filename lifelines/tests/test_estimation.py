@@ -1664,6 +1664,15 @@ class TestBreslowFlemingHarringtonFitter:
             upper_col = [c for c in ci.columns if "upper" in c][0]
             assert (ci[lower_col] <= ci[upper_col]).all()
 
+    def test_median_survival_time_bounds_are_not_swapped(self):
+        # Swapped lower/upper columns also swapped which bound reports an
+        # unbounded (infinite) median: the survival curve's lower bound
+        # already crosses 0.5 by the last observation, so only its upper
+        # bound's median time should be infinite.
+        bfh = BreslowFlemingHarringtonFitter().fit([1, 2], ci_labels=["L", "H"])
+        bounds = median_survival_times(bfh.confidence_interval_)
+        assert bounds.loc[0.5, ["L", "H"]].tolist() == [1.0, float("inf")]
+
 
 class TestParametricRegressionFitter:
     @pytest.fixture
