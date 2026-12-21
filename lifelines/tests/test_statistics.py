@@ -6,7 +6,7 @@ import pytest
 
 from pandas.testing import assert_frame_equal
 from lifelines import statistics as stats
-from lifelines import CoxPHFitter, KaplanMeierFitter, WeibullFitter
+from lifelines import CoxPHFitter, ExponentialFitter, KaplanMeierFitter, WeibullFitter
 from lifelines.exceptions import StatisticalWarning
 from lifelines.datasets import load_waltons, load_g3, load_lymphoma, load_dd, load_regression_dataset, load_leukemia
 
@@ -539,6 +539,42 @@ def test_survival_difference_at_fixed_point_in_time_test_parametric():
     wf2 = WeibullFitter().fit(df.loc[~ix]["T"], df.loc[~ix]["E"])
     result = stats.survival_difference_at_fixed_point_in_time_test(10, wf1, wf2)
     assert result.p_value < 0.05
+
+
+def test_survival_difference_at_fixed_point_in_time_test_parametric_variance():
+    from autograd import numpy as anp
+
+    df = load_waltons()
+    ix = df["group"] == "miR-137"
+    wf1 = WeibullFitter().fit(df.loc[ix]["T"], df.loc[ix]["E"])
+    wf2 = WeibullFitter().fit(df.loc[~ix]["T"], df.loc[~ix]["E"])
+
+    t = 20.0
+    result = stats.survival_difference_at_fixed_point_in_time_test(t, wf1, wf2)
+
+    s1 = wf1.predict(t)
+    s2 = wf2.predict(t)
+    var_clog1 = wf1._compute_variance_of_transform(
+        lambda params, times: anp.log(-anp.log(wf1._survival_function(params, times))), [t]
+    ).squeeze()
+    var_clog2 = wf2._compute_variance_of_transform(
+        lambda params, times: anp.log(-anp.log(wf2._survival_function(params, times))), [t]
+    ).squeeze()
+
+    expected_X = (np.log(-np.log(s1)) - np.log(-np.log(s2))) ** 2 / (var_clog1 + var_clog2)
+    npt.assert_allclose(result.test_statistic, expected_X, rtol=1e-6)
+
+
+def test_fixed_time_exponential_statistic_is_constant_even_when_survival_underflows():
+    durations = np.array([1.0, 2.0, 3.0, 4.0])
+    a = ExponentialFitter().fit(durations)
+    b = ExponentialFitter().fit(2 * durations)
+
+    # log H(t) = log t - log scale. For n complete observations, Var(log scale) = 1/n.
+    expected = np.log(2) ** 2 / (2 / len(durations))
+    for t in (1.0, 10.0, 4000.0):
+        result = stats.survival_difference_at_fixed_point_in_time_test(t, a, b)
+        npt.assert_allclose(result.test_statistic, expected, rtol=1e-5)
 
 
 def test_survival_difference_at_fixed_point_in_time_test_left_censoring():
