@@ -1638,6 +1638,20 @@ class TestNelsonAalenFitter:
 
 
 class TestBreslowFlemingHarringtonFitter:
+    @pytest.mark.parametrize("labels", [None, ["lo", "hi"]])
+    def test_survival_bounds_reverse_hazard_limits(self, labels):
+        t, e = [1, 2, 3], [1, 0, 1]
+        fit = BreslowFlemingHarringtonFitter().fit(t, e, ci_labels=labels)
+        hazard = NelsonAalenFitter().fit(t, e, ci_labels=labels).confidence_interval_
+        bounds = fit.confidence_interval_
+        if labels is not None:
+            assert list(bounds.columns) == labels
+        npt.assert_allclose(bounds, np.exp(-hazard.values[:, ::-1]))
+        survival = fit.survival_function_.iloc[:, 0]
+        assert (bounds.iloc[:, 0] <= survival).all()
+        assert (survival <= bounds.iloc[:, 1]).all()
+        npt.assert_allclose(fit.confidence_interval_cumulative_density, 1 - bounds.values[:, ::-1])
+
     def test_BHF_fit_when_KMF_throws_an_error(self):
         bfh = BreslowFlemingHarringtonFitter()
         kmf = KaplanMeierFitter()
