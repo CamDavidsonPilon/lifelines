@@ -28,7 +28,6 @@ from lifelines.utils import (
     k_fold_cross_validation,
     concordance_index,
     to_long_format,
-    normalize,
     to_episodic_format,
     median_survival_times,
     qth_survival_time,
@@ -4038,6 +4037,23 @@ log-likelihood ratio test = 33.27 on 7 df
         expected = pd.Series({"var1": 2.097, "var2": 0.827})
         assert_series_equal(cph.summary["se(coef)"], expected, atol=0.01, check_names=False)
 
+    def test_public_scores_match_weighted_risk_sets(self):
+        df = pd.DataFrame(
+            {"t": [1, 2, 3, 4, 5], "event": [1, 1, 0, 1, 1], "x": [20, 10, 50, 40, 30], "w": [1, 2, 1, 1, 2]}
+        )
+        fit = CoxPHFitter().fit(df, "t", "event", weights_col="w", robust=True)
+        x, w = df.x.values, df.w.values
+        risk = w * np.exp(x * fit.params_["x"])
+        expected = np.zeros(len(df))
+        for j in df.index[df.event == 1]:
+            shares = risk[j:] / risk[j:].sum()
+            centered = x[j:] - shares @ x[j:]
+            expected[j] += w[j] * centered[0]
+            expected[j:] -= w[j] * shares * centered
+        scores = fit.compute_residuals(df, "score")
+        npt.assert_allclose(scores["x"], expected, atol=1e-10)
+        npt.assert_allclose(fit.compute_residuals(df, "delta_beta"), scores @ fit.variance_matrix_, atol=1e-10)
+
     def test_delta_betas_are_the_same_as_in_R(self):
         """
         df <- data.frame(
@@ -4062,10 +4078,8 @@ log-likelihood ratio test = 33.27 on 7 df
         cph = CoxPHFitter()
         cph.fit(df, "T", "E", show_progress=True, weights_col="weights")
 
-        X = normalize(df.drop(["T", "E", "weights"], axis=1), cph._norm_mean, cph._norm_std)
-
         expected = np.array([[-1.1099688, 0.6620063, 0.4630473, 0.5807250, -0.5958099]]).T
-        actual = cph._compute_delta_beta(X, df["T"], df["E"], df["weights"])
+        actual = cph.compute_residuals(df, "delta_beta")
         npt.assert_allclose(expected, actual, rtol=0.001)
 
     def test_delta_betas_with_strata_are_the_same_as_in_R(self):
@@ -4094,11 +4108,8 @@ log-likelihood ratio test = 33.27 on 7 df
         cph = CoxPHFitter()
         cph.fit(df, "T", "E", show_progress=True, weights_col="weights", strata=["strata"])
 
-        df = df.set_index("strata")
-        X = normalize(df.drop(["T", "E", "weights"], axis=1), 0, cph._norm_std)
-
         expected = np.array([[-0.6960789, 1.6729761, 0.3094744, -0.2895864, -0.9967852]]).T
-        actual = cph._compute_delta_beta(X, df["T"], df["E"], df["weights"])
+        actual = cph.compute_residuals(df, "delta_beta")
         npt.assert_allclose(expected, actual, rtol=0.001)
 
     def test_delta_betas_with_weights_are_the_same_as_in_R(self):
@@ -4126,10 +4137,8 @@ log-likelihood ratio test = 33.27 on 7 df
         cph = CoxPHFitter()
         cph.fit(df, "T", "E", show_progress=True, weights_col="weights", robust=True)
 
-        X = normalize(df.drop(["T", "E", "weights"], axis=1), 0, cph._norm_std)
-
         expected = np.array([[-1.1156470, 0.7698781, 0.3923246, 0.8040079, -0.8505637]]).T
-        actual = cph._compute_delta_beta(X, df["T"], df["E"], df["weights"])
+        actual = cph.compute_residuals(df, "delta_beta")
         npt.assert_allclose(expected, actual, rtol=0.001)
 
     def test_cluster_option(self):
