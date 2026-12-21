@@ -1523,10 +1523,13 @@ class TestKaplanMeierFitter:
         kmf.fit(T, entry=entries)
         assert np.all((kmf.survival_function_.diff().dropna() <= 0))
 
-    def test_left_censoring_confidence_interval_ordering(self):
+    @pytest.mark.parametrize("labels", [None, ["lo", "hi"]])
+    def test_left_censoring_confidence_interval_ordering(self, labels):
         T = [1, 2, 2, 3, 4, 5, 6, 7, 8, 9]
         E = [1, 0, 1, 1, 0, 1, 1, 0, 1, 1]
-        kmf = KaplanMeierFitter().fit_left_censoring(T, E)
+        kmf = KaplanMeierFitter().fit_left_censoring(T, E, ci_labels=labels)
+        if labels is not None:
+            assert list(kmf.confidence_interval_.columns) == labels
 
         sf = kmf.survival_function_.iloc[:, 0]
         sf_ci = kmf.confidence_interval_survival_function_
