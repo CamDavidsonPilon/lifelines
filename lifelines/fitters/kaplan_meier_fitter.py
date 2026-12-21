@@ -382,16 +382,17 @@ class KaplanMeierFitter(NonParametricUnivariateFitter):
         if is_left_censoring:
             self.cumulative_density_ = pd.DataFrame(np.exp(log_estimate), columns=[self._label])
             self.survival_function_ = 1 - self.cumulative_density_
-            self.confidence_interval_ = 1 - self._bounds(self.cumulative_density_, cumulative_sq_, alpha, ci_labels)
-
+            self.confidence_interval_cumulative_density_ = self._bounds(
+                self.cumulative_density_, cumulative_sq_, alpha, ci_labels
+            )
+            self.confidence_interval_ = self._reverse_interval_bounds(1 - self.confidence_interval_cumulative_density_)
         else:
             self.survival_function_ = pd.DataFrame(np.exp(log_estimate), columns=[self._label])
             self.cumulative_density_ = 1 - self.survival_function_
             self.confidence_interval_ = self._bounds(self.survival_function_, cumulative_sq_, alpha, ci_labels)
+            self.confidence_interval_cumulative_density_ = self._reverse_interval_bounds(1 - self.confidence_interval_)
 
         self.confidence_interval_survival_function_ = self.confidence_interval_
-        self.confidence_interval_cumulative_density_ = 1 - self.confidence_interval_
-        self.confidence_interval_cumulative_density_[:] = np.fliplr(self.confidence_interval_cumulative_density_.values)
         self._median = median_survival_times(self.survival_function_)
         self._cumulative_sq_ = cumulative_sq_
 
