@@ -1278,7 +1278,7 @@ class SemiParametricPHFitter(ProportionalHazardMixin, SemiParametricRegressionFi
                 .set_index(X.index)
             )
 
-        self.standard_errors_ = self._compute_standard_errors(X_norm, T, E, weights)
+        self.standard_errors_ = self._compute_standard_errors(X, T, E, weights)
         self.confidence_intervals_ = self._compute_confidence_intervals()
         self.baseline_survival_ = self._compute_baseline_survival()
 
@@ -2064,16 +2064,12 @@ See https://stats.stackexchange.com/q/11109/11867 for more.\n",
         """
         score_residuals = self._compute_score(X, T, E, weights, index=index)
 
-        d = X.shape[1]
-        scaled_variance_matrix = self.variance_matrix_ * np.tile(self._norm_std.values, (d, 1)).T
-
-        delta_betas = score_residuals.dot(scaled_variance_matrix)
-        delta_betas.columns = self.params_.index
-
-        return delta_betas
+        return score_residuals.dot(self.variance_matrix_)
 
     def _compute_score(self, X: DataFrame, T: Series, E: Series, weights: Series, index: Optional[Index] = None) -> pd.DataFrame:
 
+        # The risk-set calculation uses standardized coefficients. Return scores in the original units.
+        X = utils.normalize(X, self._norm_mean, self._norm_std)
         _, d = X.shape
 
         if self.strata is not None:
@@ -2087,7 +2083,7 @@ See https://stats.stackexchange.com/q/11109/11867 for more.\n",
         else:
             score_residuals = self._compute_score_within_strata(X, T, E, weights, None)
 
-        return pd.DataFrame(score_residuals, columns=self.params_.index, index=index)
+        return pd.DataFrame(score_residuals, columns=self.params_.index, index=index) * self._norm_std
 
     def _compute_score_within_strata(self, X: DataFrame, _T: Series, E: Series, weights: Series, entries: None) -> ndarray:
         # https://www.stat.tamu.edu/~carroll/ftp/gk001.pdf
