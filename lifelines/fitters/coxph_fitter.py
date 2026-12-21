@@ -1454,8 +1454,8 @@ estimate the variances. See paper "Variance estimation when using inverse probab
             the algorithm stops if the norm of delta between
             successive positions is less than ``precision``.
         r_precision: float, optional
-            the algorithms stops if the relative decrease in log-likelihood
-            between successive iterations goes below ``r_precision``.
+            stop when the relative change in log-likelihood falls below ``r_precision``.
+            Stopping criteria use weights scaled to average one, while the fit uses the supplied weights.
         show_progress: bool, optional
             since the fitter is iterative, show convergence diagnostics.
         max_steps: int, optional
@@ -1492,7 +1492,7 @@ estimate the variances. See paper "Variance estimation when using inverse probab
 
         delta = np.zeros_like(beta)
         converging = True
-        ll_, previous_ll_ = 0.0, 0.0
+        convergence = utils._CoxConvergence(weights, E, precision, r_precision)
         start = time.time()
         i = 0
 
@@ -1572,12 +1572,7 @@ estimate the variances. See paper "Variance estimation when using inverse probab
                 )
 
             # convergence criteria
-            if norm_delta < precision:
-                converging, success = False, True
-            elif previous_ll_ != 0 and abs(ll_ - previous_ll_) / (-previous_ll_) < r_precision:
-                # this is what R uses by default, with r_precision = 1e-9
-                converging, success = False, True
-            elif newton_decrement < precision:
+            if convergence.converged(ll_, norm_delta, newton_decrement):
                 converging, success = False, True
             elif i >= max_steps:
                 # 50 iterations steps with N-R is a lot.
@@ -1585,7 +1580,7 @@ estimate the variances. See paper "Variance estimation when using inverse probab
                 converging, success = False, False
             elif step_size <= 0.00001:
                 converging, success = False, False
-            elif abs(ll_) < 0.0001 and norm_delta > 1.0:
+            elif abs(convergence.log_likelihood) < 0.0001 and norm_delta > 1.0:
                 warnings.warn(
                     "The log-likelihood is getting suspiciously close to 0 and the delta is still large. There may be complete separation in the dataset. This may result in incorrect inference of coefficients. \
 See https://stats.stackexchange.com/q/11109/11867 for more.\n",
@@ -1593,7 +1588,6 @@ See https://stats.stackexchange.com/q/11109/11867 for more.\n",
                 )
                 converging, success = False, False
 
-            previous_ll_ = ll_
             step_size = step_sizer.update(norm_delta).next()
 
         if show_progress and success:
