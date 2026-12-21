@@ -5625,18 +5625,6 @@ log-likelihood ratio test = 15.11 on 4 df
 
 
 class TestAalenJohansenFitter:
-    def test_first_event_at_zero_contributes_to_incidence(self):
-        events = [1, 2, 1, 2]
-        fit = AalenJohansenFitter().fit([0, 1, 2, 3], events, event_of_interest=1)
-        shifted = AalenJohansenFitter().fit([1, 2, 3, 4], events, event_of_interest=1)
-        npt.assert_allclose(fit.cumulative_density_.iloc[:, 0], [0.25, 0.25, 0.5, 0.5])
-        npt.assert_allclose(fit.cumulative_density_, shifted.cumulative_density_.iloc[1:])
-        npt.assert_allclose(fit.variance_.iloc[0], 0.25 * 0.75 / 4)
-
-    def test_censoring_at_zero_does_not_add_incidence(self):
-        fit = AalenJohansenFitter().fit([0, 1, 2], [0, 1, 0], event_of_interest=1)
-        npt.assert_allclose(fit.cumulative_density_.iloc[:, 0], [0, 0.5, 0.5])
-
     @pytest.fixture  # pytest fixtures are functions that are "executed" before every test
     def duration(self):
         return [1, 2, 3, 4, 5, 6]
@@ -5696,6 +5684,18 @@ class TestAalenJohansenFitter:
         assert_frame_equal(
             fitter.event_table, expected_event_table, check_dtype=False, check_like=True
         )  # Ignores dtype to avoid int32 vs int64 difference
+
+    def test_first_event_at_zero_contributes_to_incidence(self):
+        events = [1, 2, 1, 2]
+        fit = AalenJohansenFitter().fit([0, 1, 2, 3], events, event_of_interest=1)
+        shifted = AalenJohansenFitter().fit([1, 2, 3, 4], events, event_of_interest=1)
+        npt.assert_allclose(fit.cumulative_density_.iloc[:, 0], [0.25, 0.25, 0.5, 0.5])
+        npt.assert_allclose(fit.cumulative_density_, shifted.cumulative_density_.iloc[1:])
+        npt.assert_allclose(fit.variance_.iloc[0], 0.25 * 0.75 / 4)
+
+    def test_censoring_at_zero_does_not_add_incidence(self):
+        fit = AalenJohansenFitter().fit([0, 1, 2], [0, 1, 0], event_of_interest=1)
+        npt.assert_allclose(fit.cumulative_density_.iloc[:, 0], [0, 0.5, 0.5])
 
     def test_aj_less_than_km(self, fitter, kmfitter, duration, event_observed):
         # In presence of competing risk, CIF_{AJ} >= CIF_{KM}
