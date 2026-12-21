@@ -407,25 +407,23 @@ def survival_difference_at_fixed_point_in_time_test(point_in_time, fitterA, fitt
             UserWarning,
         )
 
-    log = np.log
-    clog = lambda s: log(-log(s))
-
-    sA_t = fitterA.predict(point_in_time)
-    sB_t = fitterB.predict(point_in_time)
-
     from lifelines.fitters import NonParametricUnivariateFitter, ParametricUnivariateFitter
 
-    if isinstance(fitterA, NonParametricUnivariateFitter):
-        sigma_sqA = interpolate_at_times_and_return_pandas(fitterA._cumulative_sq_, point_in_time)
-    elif isinstance(fitterA, ParametricUnivariateFitter):
-        sigma_sqA = fitterA._compute_variance_of_transform(fitterA._survival_function, [point_in_time]).squeeze() / sA_t**2
+    def log_cumulative_hazard_and_variance(fitter):
+        # log(-log S) = log H. Working with cumulative hazard avoids underflow in S**2.
+        if isinstance(fitter, ParametricUnivariateFitter):
+            H = fitter.cumulative_hazard_at_times([point_in_time]).iloc[0]
+            variance = fitter._compute_variance_of_transform(fitter._cumulative_hazard, [point_in_time]).squeeze()
+        elif isinstance(fitter, NonParametricUnivariateFitter):
+            H = -np.log(fitter.predict(point_in_time))
+            variance = interpolate_at_times_and_return_pandas(fitter._cumulative_sq_, point_in_time)
+        else:
+            raise TypeError("Expected a univariate survival fitter.")
+        return np.log(H), variance / H**2
 
-    if isinstance(fitterB, NonParametricUnivariateFitter):
-        sigma_sqB = interpolate_at_times_and_return_pandas(fitterB._cumulative_sq_, point_in_time)
-    elif isinstance(fitterB, ParametricUnivariateFitter):
-        sigma_sqB = fitterB._compute_variance_of_transform(fitterB._survival_function, [point_in_time]).squeeze() / sB_t**2
-
-    X = (clog(sA_t) - clog(sB_t)) ** 2 / (sigma_sqA / log(sA_t) ** 2 + sigma_sqB / log(sB_t) ** 2)
+    log_HA, var_A = log_cumulative_hazard_and_variance(fitterA)
+    log_HB, var_B = log_cumulative_hazard_and_variance(fitterB)
+    X = (log_HA - log_HB) ** 2 / (var_A + var_B)
     p_value = _chisq_test_p_value(X, 1)
 
     return StatisticalResult(

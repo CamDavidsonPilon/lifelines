@@ -6,7 +6,7 @@ import pytest
 
 from pandas.testing import assert_frame_equal
 from lifelines import statistics as stats
-from lifelines import CoxPHFitter, KaplanMeierFitter, WeibullFitter
+from lifelines import CoxPHFitter, ExponentialFitter, KaplanMeierFitter, WeibullFitter
 from lifelines.exceptions import StatisticalWarning
 from lifelines.datasets import load_waltons, load_g3, load_lymphoma, load_dd, load_regression_dataset, load_leukemia
 
@@ -563,6 +563,18 @@ def test_survival_difference_at_fixed_point_in_time_test_parametric_variance():
 
     expected_X = (np.log(-np.log(s1)) - np.log(-np.log(s2))) ** 2 / (var_clog1 + var_clog2)
     npt.assert_allclose(result.test_statistic, expected_X, rtol=1e-6)
+
+
+def test_fixed_time_exponential_statistic_is_constant_even_when_survival_underflows():
+    durations = np.array([1.0, 2.0, 3.0, 4.0])
+    a = ExponentialFitter().fit(durations)
+    b = ExponentialFitter().fit(2 * durations)
+
+    # log H(t) = log t - log scale. For n complete observations, Var(log scale) = 1/n.
+    expected = np.log(2) ** 2 / (2 / len(durations))
+    for t in (1.0, 10.0, 4000.0):
+        result = stats.survival_difference_at_fixed_point_in_time_test(t, a, b)
+        npt.assert_allclose(result.test_statistic, expected, rtol=1e-5)
 
 
 def test_survival_difference_at_fixed_point_in_time_test_left_censoring():
