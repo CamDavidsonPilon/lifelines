@@ -131,7 +131,7 @@ class AalenJohansenFitter(NonParametricUnivariateFitter):
         km = KaplanMeierFitter().fit(durations, event_observed=event_observed, timeline=timeline, entry=entry, weights=weights)
         aj = km.event_table
         aj["overall_survival"] = km.survival_function_
-        aj["lagged_overall_survival"] = aj["overall_survival"].shift()
+        aj["lagged_overall_survival"] = aj["overall_survival"].shift(fill_value=1.0)
 
         # Setting up table for calculations and to return to user
         event_spec = pd.Series(event_observed) == event_of_interest
@@ -140,12 +140,10 @@ class AalenJohansenFitter(NonParametricUnivariateFitter):
         )
         event_spec_times = event_table["observed"]
         event_spec_times = event_spec_times.rename(self.label_cmprisk)
-        aj = pd.concat([aj, event_spec_times], axis=1).reset_index()
+        aj = pd.concat([aj, event_spec_times], axis=1)
 
         # Estimator of Cumulative Incidence (Density) Function
         aj[cmprisk_label] = (aj[self.label_cmprisk] / aj["at_risk"] * aj["lagged_overall_survival"]).cumsum()
-        aj.loc[0, cmprisk_label] = 0  # Setting initial CIF to be zero
-        aj = aj.set_index("event_at")
 
         # Setting attributes
         self._estimation_method = "cumulative_density_"
