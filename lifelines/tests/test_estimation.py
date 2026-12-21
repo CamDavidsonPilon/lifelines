@@ -1524,7 +1524,24 @@ class TestKaplanMeierFitter:
         assert np.all((kmf.survival_function_.diff().dropna() <= 0))
 
 
+@pytest.mark.parametrize("fitter", [NelsonAalenFitter, BreslowFlemingHarringtonFitter])
+@pytest.mark.parametrize("weights", [[0, 0], [-1, 2], [0.5, 1], [np.nan, 1], [1, np.inf]])
+def test_smoothed_frequency_weights_must_represent_a_nonempty_sample(fitter, weights):
+    with pytest.raises(ValueError, match="integer frequencies"):
+        fitter().fit([1, 2], weights=weights)
+
+
 class TestNelsonAalenFitter:
+    def test_empty_risk_set_adds_no_hazard_or_variance(self):
+        fit = NelsonAalenFitter().fit([1, 2, 3], [1, 0, 1], weights=[1, 1, 0])
+        npt.assert_allclose(fit.cumulative_hazard_.iloc[:, 0], [0, 0.5, 0.5, 0.5])
+        npt.assert_allclose(fit._cumulative_sq, [0, 0.25, 0.25, 0.25])
+
+    def test_unsmoothed_fractional_weights(self):
+        with pytest.warns(StatisticalWarning, match="weights are not integers"):
+            fit = NelsonAalenFitter(nelson_aalen_smoothing=False).fit([1, 2], weights=[0.5, 1.5])
+        npt.assert_allclose(fit.cumulative_hazard_.iloc[:, 0], [0, 0.25, 1.25])
+
     def nelson_aalen(self, lifetimes, observed=None):
         lifetimes_counter = Counter(lifetimes)
         na = np.zeros((len(list(lifetimes_counter.keys())), 1))
@@ -1651,6 +1668,30 @@ class TestBreslowFlemingHarringtonFitter:
             kmf.fit(observations, entry=births)
 
         bfh.fit(observations, entry=births)
+
+    @pytest.mark.parametrize("events", [[0, 0, 0], [1, 0, 1]])
+    def test_zero_frequency_matches_expanded_rows(self, events):
+        times = [1, 2, 3]
+        weights = [2, 1, 0]
+        grid = [0, 1, 2, 3]
+        weighted = BreslowFlemingHarringtonFitter().fit(times, events, weights=weights, timeline=grid)
+        expanded = BreslowFlemingHarringtonFitter().fit(
+            np.repeat(times, weights), np.repeat(events, weights), timeline=grid
+        )
+        assert_frame_equal(weighted.survival_function_, expanded.survival_function_)
+        assert_frame_equal(weighted.confidence_interval_, expanded.confidence_interval_)
+
+    def test_weights_are_forwarded_to_nelson_aalen(self):
+        df = pd.DataFrame({"T": [1, 1, 1, 2, 3, 3, 4], "E": [1, 1, 1, 0, 1, 1, 1]})
+        bfh_unweighted = BreslowFlemingHarringtonFitter().fit(df["T"], df["E"])
+
+        df_grouped = df.groupby(["T", "E"]).size().reset_index(name="weights")
+        bfh_weighted = BreslowFlemingHarringtonFitter().fit(
+            df_grouped["T"], df_grouped["E"], weights=df_grouped["weights"].astype(float).tolist()
+        )
+
+        assert_frame_equal(bfh_weighted.survival_function_, bfh_unweighted.survival_function_)
+        assert_frame_equal(bfh_weighted.confidence_interval_, bfh_unweighted.confidence_interval_)
 
 
 class TestParametricRegressionFitter:

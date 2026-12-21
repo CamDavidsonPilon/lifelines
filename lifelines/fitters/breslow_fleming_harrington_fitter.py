@@ -60,6 +60,9 @@ class BreslowFlemingHarringtonFitter(NonParametricUnivariateFitter):
            alpha for this call to fit only.
         ci_labels: iterable
             add custom column names to the generated confidence intervals as a length-2 list: [<lower-bound name>, <upper-bound name>]. Default: <label>_lower_<alpha>
+        weights: array-like, optional
+            Nonnegative integer frequencies giving the number of subjects represented by each row.
+            At least one frequency must be positive.
         fit_options:
             Not used.
 
@@ -79,6 +82,7 @@ class BreslowFlemingHarringtonFitter(NonParametricUnivariateFitter):
             label=self._label,
             entry=entry,
             ci_labels=ci_labels,
+            weights=weights,
         )
         self.durations, self.event_observed, self.timeline, self.entry, self.event_table, self.weights = (
             naf.durations,
