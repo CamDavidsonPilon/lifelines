@@ -284,7 +284,10 @@ class UnivariateFitter(BaseFitter):
 
 
 class NonParametricUnivariateFitter(UnivariateFitter):
-    pass
+    @staticmethod
+    def _reverse_interval_bounds(bounds):
+        """Restore lower-first order after a decreasing transformation, keeping the original labels."""
+        return bounds.iloc[:, ::-1].set_axis(bounds.columns, axis=1)
 
 
 class ParametricUnivariateFitter(UnivariateFitter):

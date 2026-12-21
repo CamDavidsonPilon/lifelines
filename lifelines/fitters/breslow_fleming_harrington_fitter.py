@@ -91,10 +91,9 @@ class BreslowFlemingHarringtonFitter(NonParametricUnivariateFitter):
 
         # estimation
         self.survival_function_ = np.exp(-naf.cumulative_hazard_)
-        self.confidence_interval_ = np.exp(-naf.confidence_interval_)
+        self.confidence_interval_ = self._reverse_interval_bounds(np.exp(-naf.confidence_interval_))
         self.confidence_interval_survival_function_ = self.confidence_interval_
-        self.confidence_interval_cumulative_density = 1 - self.confidence_interval_
-        self.confidence_interval_cumulative_density[:] = np.fliplr(self.confidence_interval_cumulative_density.values)
+        self.confidence_interval_cumulative_density = self._reverse_interval_bounds(1 - self.confidence_interval_)
 
         # estimation methods
         self._estimation_method = "survival_function_"
