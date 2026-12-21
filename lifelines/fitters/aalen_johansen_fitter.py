@@ -233,6 +233,7 @@ class AalenJohansenFitter(NonParametricUnivariateFitter):
 
         # Once the risk set is exhausted, the squared incidence difference is zero.
         a = np.divide(observed / at_risk, at_risk - observed, out=np.zeros_like(observed), where=at_risk > observed)
+
         # The current increment has (F_t - F_t) == 0. Excluding it before
         # expanding the square avoids cancellation with fractional weights.
         def prior_sum(values):
