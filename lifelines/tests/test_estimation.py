@@ -4915,6 +4915,24 @@ log-likelihood ratio test = 33.27 on 7 df
 
 
 class TestAalenAdditiveFitter:
+    def test_censoring_before_and_at_death_times(self):
+        df = pd.DataFrame({"t": [1, 2, 2, 3, 4, 5], "e": [0, 1, 0, 0, 1, 1]})
+        fit = AalenAdditiveFitter().fit(df.iloc[::-1], "t", "e", show_progress=True)
+        # The row censored at 2 is still at risk at 2. The one censored at 3 is gone at 4.
+        expected = np.array([1 / 5, 1 / 2, 1])
+        npt.assert_allclose(fit.hazards_["Intercept"], expected)
+        npt.assert_allclose(fit.cumulative_variance_["Intercept"], np.cumsum(expected**2))
+
+    def test_weighted_risk_sets_match_direct_regression(self):
+        df = pd.DataFrame({"t": range(1, 13), "x": range(12), "e": [0, 1, 0, 1] + [0] * 8, "w": [1, 2] * 6})
+        fit = AalenAdditiveFitter().fit(df, "t", "e", weights_col="w")
+        for t in (2, 4):
+            risk = df[df.t >= t]
+            design = np.c_[risk.x, np.ones(len(risk))]
+            root_w = np.sqrt(risk.w.values)
+            expected = np.linalg.lstsq(design * root_w[:, None], root_w * (risk.t == t), rcond=None)[0]
+            npt.assert_allclose(fit.hazards_.loc[t, ["x", "Intercept"]], expected)
+
     @pytest.fixture()
     def aaf(self):
         return AalenAdditiveFitter()
