@@ -350,7 +350,6 @@ class TestParametricUnivariateFitters:
         assert np.isfinite(wf.log_likelihood_)
 
 
-
 class TestUnivariateFitters:
     @pytest.fixture
     def univariate_fitters(self):

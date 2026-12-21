@@ -557,7 +557,7 @@ class ParametricUnivariateFitter(UnivariateFitter):
                 use_jac = method != "Nelder-Mead"
 
                 results = minimize(
-                    value_and_grad(negative_log_likelihood) if use_jac else negative_log_likelihood,  # pylint: disable=no-value-for-parameter
+                    value_and_grad(negative_log_likelihood) if use_jac else negative_log_likelihood,
                     initial_value,
                     jac=use_jac,
                     method=method,
