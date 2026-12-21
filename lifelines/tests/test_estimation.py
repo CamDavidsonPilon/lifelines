@@ -1525,6 +1525,15 @@ class TestKaplanMeierFitter:
 
 
 class TestNelsonAalenFitter:
+    def test_smoothing_preserves_variance_at_time_zero(self):
+        fit = NelsonAalenFitter().fit([0, 1, 2, 3], [1, 1, 0, 1])
+        original = fit._cumulative_sq.copy()
+        ci = fit.smoothed_hazard_confidence_intervals_(0.5)
+        assert_series_equal(fit._cumulative_sq, original)
+        # An isolated first jump has hazard and standard error 0.75 / (4 * 0.5).
+        npt.assert_allclose(ci.iloc[0], 0.375 * np.exp([-1.95996398454, 1.95996398454]))
+        assert_frame_equal(ci, fit.smoothed_hazard_confidence_intervals_(0.5))
+
     def nelson_aalen(self, lifetimes, observed=None):
         lifetimes_counter = Counter(lifetimes)
         na = np.zeros((len(list(lifetimes_counter.keys())), 1))
