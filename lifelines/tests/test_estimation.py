@@ -2523,6 +2523,9 @@ class TestLogLogisticAFTFitter:
         expected = [1.0, 3 ** (1 / 200) - 1, 100 * np.expm1(np.log(2) / 200)]
         npt.assert_allclose(result, expected)
 
+        result = aft.predict_percentile(df, p=0.01, conditional_after=[0.0, 1.0, 34.0])
+        npt.assert_allclose(result.iloc[2], 34 * np.expm1(np.log(100) / 200))
+
     @pytest.fixture
     def aft(self):
         return LogLogisticAFTFitter()
