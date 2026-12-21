@@ -2513,6 +2513,19 @@ class TestLogNormalAFTFitter:
 
 
 class TestLogLogisticAFTFitter:
+    def test_conditional_median_with_large_shape(self, aft, monkeypatch):
+        df = pd.DataFrame({"x": [0, 1, 2]})
+        monkeypatch.setattr(
+            aft, "_prep_inputs_for_prediction_and_return_scores", lambda *_: (np.ones(3), np.full(3, 200.0))
+        )
+        times = np.array([0.0, 1.0, 100.0])
+        result = aft.predict_percentile(df, p=0.5, conditional_after=times)
+        expected = [1.0, 3 ** (1 / 200) - 1, 100 * np.expm1(np.log(2) / 200)]
+        npt.assert_allclose(result, expected)
+
+        result = aft.predict_percentile(df, p=0.01, conditional_after=[0.0, 1.0, 34.0])
+        npt.assert_allclose(result.iloc[2], 34 * np.expm1(np.log(100) / 200))
+
     @pytest.fixture
     def aft(self):
         return LogLogisticAFTFitter()
