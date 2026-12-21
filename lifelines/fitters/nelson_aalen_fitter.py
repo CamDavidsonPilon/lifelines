@@ -123,7 +123,9 @@ class NelsonAalenFitter(UnivariateFitter):
             if self.nelson_aalen_smoothing:
                 valid = np.isfinite(weights) & (weights >= 0) & (weights == np.floor(weights))
                 if not valid.all() or not weights.any():
-                    raise ValueError("weights must be nonnegative integer frequencies with at least one positive value.")
+                    raise ValueError(
+                        "weights must be nonnegative integer frequencies with at least one positive value."
+                    )
             elif (weights.astype(int) != weights).any():
                 warnings.warn(
                     """It looks like your weights are not integers, possibly propensity scores then?
