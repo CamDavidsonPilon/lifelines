@@ -101,10 +101,9 @@ class NelsonAalenFitter(UnivariateFitter):
            alpha for this call to fit only.
         ci_labels: iterable
             add custom column names to the generated confidence intervals as a length-2 list: [<lower-bound name>, <upper-bound name>]. Default: <label>_lower_<1-alpha/2>
-        weights: n array, or pd.Series, of length n
-            if providing a weighted dataset. For example, instead
-            of providing every subject as a single element of `durations` and `event_observed`, one could
-            weigh subject differently.
+        weights: array-like, optional
+            With smoothing, use nonnegative integer frequencies with at least one positive value.
+            Set nelson_aalen_smoothing=False to use fractional weights.
         fit_options:
             Not used
 
@@ -120,7 +119,12 @@ class NelsonAalenFitter(UnivariateFitter):
             check_nans_or_infs(event_observed)
 
         if weights is not None:
-            if (weights.astype(int) != weights).any():
+            weights = np.asarray(weights)
+            if self.nelson_aalen_smoothing:
+                valid = np.isfinite(weights) & (weights >= 0) & (weights == np.floor(weights))
+                if not valid.all() or not weights.any():
+                    raise ValueError("weights must be nonnegative integer frequencies with at least one positive value.")
+            elif (weights.astype(int) != weights).any():
                 warnings.warn(
                     """It looks like your weights are not integers, possibly propensity scores then?
   It's important to know that the naive variance estimates of the coefficients are biased. Instead use Monte Carlo to
@@ -175,22 +179,22 @@ class NelsonAalenFitter(UnivariateFitter):
         df[ci_labels[1]] = cum_hazard_ * np.exp(z * np.sqrt(cumulative_sq_) / np.where(cum_hazard_ == 0, 1, cum_hazard_))
         return df
 
+    @staticmethod
+    def _smoothed_increment(population, deaths, power):
+        # The sum over an empty risk set is zero, including times with only zero-weight rows.
+        prefix = np.arange(population.max() + 1, dtype=float)
+        prefix[1:] = 1.0 / prefix[1:] ** power
+        prefix.cumsum(out=prefix)
+        return pd.Series(prefix[population] - prefix[np.maximum(population - deaths, 0)], index=population.index)
+
     def _variance_f_smooth(self, population, deaths):
-        cum_ = np.cumsum(1.0 / np.arange(1, np.max(population) + 1) ** 2)
-        return pd.Series(
-            cum_[population - 1] - np.where(population - deaths - 1 >= 0, cum_[population - deaths - 1], 0),
-            index=population.index,
-        )
+        return self._smoothed_increment(population, deaths, power=2)
 
     def _variance_f_discrete(self, population, deaths):
         return (1 - deaths / population) * (deaths / population) * (1.0 / population)
 
     def _additive_f_smooth(self, population, deaths):
-        cum_ = np.cumsum(1.0 / np.arange(1, np.max(population) + 1))
-        return pd.Series(
-            cum_[population - 1] - np.where(population - deaths - 1 >= 0, cum_[population - deaths - 1], 0),
-            index=population.index,
-        )
+        return self._smoothed_increment(population, deaths, power=1)
 
     def _additive_f_discrete(self, population, deaths):
         return (deaths / population).replace([np.inf], 0)
