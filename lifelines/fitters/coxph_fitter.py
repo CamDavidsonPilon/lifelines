@@ -2101,8 +2101,6 @@ See https://stats.stackexchange.com/q/11109/11867 for more.\n",
         E = E.values
         weights = weights.values
 
-        n, d = X.shape
-
         # we already unnormalized the betas in `fit`, so we need normalize them again since X is
         # normalized.
         beta = self.params_.values * self._norm_std
