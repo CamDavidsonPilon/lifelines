@@ -1080,5 +1080,3 @@ def test_lowess_bounds_and_singular_fallback():
     y_vals = np.array([10.0, 12.0, 14.0, 16.0])
     yest_const = lowess(x_const, y_vals, f=0.5)
     npt.assert_allclose(yest_const, np.full(4, 13.0), atol=1e-12)
-
-
