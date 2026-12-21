@@ -3019,6 +3019,33 @@ class TestCoxPHFitter:
     def cph_pieces(self):
         return CoxPHFitter(baseline_estimation_method="piecewise", breakpoints=[25])
 
+    def test_stored_attributes_follow_input_index_order(self, rossi):
+        # https://github.com/CamDavidsonPilon/lifelines/issues/1335
+        shuffled = rossi.sample(frac=1.0, random_state=1335).copy()
+        shuffled.index = pd.Index(["row-%d" % i for i in range(shuffled.shape[0])], name="subject")
+        shuffled["w"] = np.arange(1, shuffled.shape[0] + 1)
+        shuffled["entry"] = (shuffled["week"] > 10).astype(int)
+        expected_durations = shuffled["week"].astype(float)
+        expected_events = shuffled["arrest"].astype(bool)
+
+        plain = CoxPHFitter().fit(shuffled.drop(columns=["w", "entry"]), "week", "arrest")
+        assert_series_equal(plain.durations, expected_durations, check_names=False)
+        assert_series_equal(plain.event_observed, expected_events, check_names=False)
+        assert_series_equal(plain.weights, pd.Series(np.ones(shuffled.shape[0]), index=shuffled.index, name="weights"))
+        assert plain.entries is None
+
+        weighted = CoxPHFitter().fit(shuffled, "week", "arrest", weights_col="w", entry_col="entry")
+        assert_series_equal(weighted.durations, expected_durations, check_names=False)
+        assert_series_equal(weighted.event_observed, expected_events, check_names=False)
+        assert_series_equal(weighted.weights, shuffled["w"], check_names=False)
+        assert_series_equal(weighted.entries, shuffled["entry"], check_names=False)
+
+        stratified = CoxPHFitter().fit(shuffled, "week", "arrest", weights_col="w", entry_col="entry", strata="fin")
+        assert_series_equal(stratified.durations, expected_durations, check_names=False)
+        assert_series_equal(stratified.event_observed, expected_events, check_names=False)
+        assert_series_equal(stratified.weights, shuffled["w"], check_names=False)
+        assert_series_equal(stratified.entries, shuffled["entry"], check_names=False)
+
     @pytest.mark.xfail
     def test_has_c_index(self, cph_spline, cph_pieces, cph, rossi):
         cph.fit(rossi, "week", "arrest")
