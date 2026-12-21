@@ -9,6 +9,7 @@ https://docs.ufpr.br/~giolo/CE063/Artigos/A4_Gomes%20et%20al%202009.pdf
 """
 from collections import defaultdict, namedtuple
 import warnings
+import autograd.numpy as anp
 import numpy as np
 from numpy.linalg import norm
 import pandas as pd
@@ -72,8 +73,7 @@ def E_step_M_step(observation_intervals, p_old, turnbull_interval_lookup, weight
 
 
 def cumulative_sum(p: np.ndarray) -> np.ndarray:
-    # return np.insert(p, 0, 0).cumsum()
-    return np.concatenate((np.zeros(1), p)).cumsum()
+    return anp.cumsum(anp.concatenate((anp.zeros(1), p)))
 
 
 def create_turnbull_intervals(left, right) -> List[interval]:
@@ -135,7 +135,7 @@ def check_convergence(
     if verbose:
         print("Iteration %d " % i)
         print("   delta log-likelihood: %.10f" % delta)
-        print("   log-like:             %.6f" % log_likelihood(p_new, turnbull_lookup, weights))
+        print("   log-like:             %.6f" % new_ll)
     if (delta < tol) and (delta >= 0):
         return True
     return False
@@ -161,42 +161,44 @@ def npmle(left, right, tol=1e-7, weights=None, verbose=False, max_iter=1e5, opti
     """
     left, right = np.asarray(left), np.asarray(right)
 
-    if weights is None:
-        weights = np.ones_like(left)
+    if fit_method not in ("em", "scipy"):
+        raise ValueError("fit_method must be 'em' or 'scipy'.")
 
-    # perform a group by to get unique observations and weights
-    df_ = pd.DataFrame({"l": left, "r": right, "w": weights}).groupby(["l", "r"]).sum()
-    weights = df_["w"].values
-    unique_obs = df_.index.values
+    weights = np.ones(len(left)) if weights is None else np.asarray(weights, dtype=float).reshape(-1)
+    if len(weights) != len(left) or not np.isfinite(weights).all() or (weights < 0).any() or not weights.any():
+        raise ValueError("weights must be finite and nonnegative, with one per observation and at least one positive.")
 
-    # create objects needed
+    # Scale before summing repeated rows to avoid overflow. Zero-weight endpoints cannot define support.
+    observations = pd.DataFrame({"l": left, "r": right, "w": weights / weights.max()})
+    grouped = observations.loc[weights > 0].groupby(["l", "r"])["w"].sum()
+    # A mean weight of one per unique interval keeps both stopping rules invariant to weight units.
+    weights = grouped.to_numpy() / grouped.mean()
+    observation_intervals = create_observation_intervals(grouped.index)
+    left, right = grouped.index.get_level_values("l"), grouped.index.get_level_values("r")
+    # Disjoint closed intervals identify the event counts directly, even for very unequal weights.
+    if np.all(right[:-1] < left[1:]):
+        return weights / weights.sum(), observation_intervals
+
     turnbull_intervals = create_turnbull_intervals(left, right)
-    observation_intervals = create_observation_intervals(unique_obs)
     turnbull_lookup = create_turnbull_lookup(turnbull_intervals, observation_intervals)
 
     if fit_method == "em":
         p = expectation_maximization_fit(
             observation_intervals, turnbull_intervals, turnbull_lookup, weights, tol, max_iter, optimize, verbose
         )
-    elif fit_method == "scipy":
+    else:
         p = scipy_minimize_fit(turnbull_lookup, turnbull_intervals, weights, tol, verbose, max_iter)
 
     return p, turnbull_intervals
 
 
 def scipy_minimize_fit(turnbull_interval_lookup, turnbull_intervals, weights, tol, verbose, max_iter=1000):
-    import autograd.numpy as anp
     from autograd import value_and_grad
     from scipy.optimize import LinearConstraint, minimize
 
-    def cumulative_sum(p):
-        return anp.concatenate((anp.zeros(1), p)).cumsum()
-
-    def negative_log_likelihood(p, turnbull_interval_lookup, weights):
-        P = cumulative_sum(p)
-        ix = anp.array(list(turnbull_interval_lookup.values()))
-        interval_probs = anp.clip(P[ix[:, 1] + 1] - P[ix[:, 0]], 1e-15, np.inf)
-        return -(weights * anp.log(interval_probs)).sum()
+    def negative_log_likelihood(p):
+        # Only SciPy needs a finite penalty for infeasible trial points.
+        return -log_likelihood(p, turnbull_interval_lookup, weights, floor=np.finfo(float).tiny)
 
     # initialize to equal weight
     T = len(turnbull_intervals)
@@ -207,7 +209,6 @@ def scipy_minimize_fit(turnbull_interval_lookup, turnbull_intervals, weights, to
 
     results = minimize(
         value_and_grad(negative_log_likelihood),
-        args=(turnbull_interval_lookup, weights),
         x0=p,
         bounds=[(0, 1)] * T,
         jac=True,
@@ -257,10 +258,13 @@ def expectation_maximization_fit(
     return p
 
 
-def log_likelihood(p: np.ndarray, turnbull_interval_lookup, weights) -> float:
+def log_likelihood(p: np.ndarray, turnbull_interval_lookup, weights, floor=None) -> float:
     P = cumulative_sum(p)
     ix = np.array(list(turnbull_interval_lookup.values()))
-    return (weights * np.log(P[ix[:, 1] + 1] - P[ix[:, 0]])).sum()
+    mass = P[ix[:, 1] + 1] - P[ix[:, 0]]
+    if floor is not None:
+        mass = anp.maximum(mass, floor)
+    return anp.sum(weights * anp.log(mass))
 
 
 def reconstruct_survival_function(

@@ -178,11 +178,10 @@ class KaplanMeierFitter(NonParametricUnivariateFitter):
           ci_labels: tuple, optional
                 add custom column names to the generated confidence intervals as a length-2 list: [<lower-bound name>, <upper-bound name>]. Default: <label>_lower_<1-alpha/2>
           weights: an array, list, pd.DataFrame, or pd.Series, optional
-              if providing a weighted dataset. For example, instead
-              of providing every subject as a single element of `durations` and `event_observed`, one could
-              weigh subject differently.
+              Finite, nonnegative weights with at least one positive value. Zero-weight rows
+              do not affect the fit, but their endpoints remain on the default timeline.
           tol: float, optional
-            minimum difference in log likelihood changes for iterative algorithm.
+            Convergence tolerance after scaling weights to average one per distinct positive-weight interval.
           show_progress: bool, optional
             display information during fitting.
 
