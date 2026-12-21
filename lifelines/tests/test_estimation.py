@@ -3022,7 +3022,10 @@ class TestCoxPHFitter:
 
         def fit(scale):
             return CoxPHFitter(strata="race").fit(
-                rossi.assign(w=weights * scale), "week", "arrest", weights_col="w",
+                rossi.assign(w=weights * scale),
+                "week",
+                "arrest",
+                weights_col="w",
                 fit_options={"r_precision": 0.01, "precision": 1e-12},
             )
 
