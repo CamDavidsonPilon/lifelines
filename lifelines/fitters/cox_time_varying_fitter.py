@@ -350,8 +350,8 @@ class CoxTimeVaryingFitter(SemiParametricRegressionFitter, ProportionalHazardMix
             the algorithm stops if the norm of delta between
             successive positions is less than ``precision``.
         r_precision: float, optional
-            the algorithms stops if the relative decrease in log-likelihood
-            between successive iterations goes below ``r_precision``.
+            stop when the relative change in log-likelihood falls below ``r_precision``.
+            Stopping criteria use weights scaled to average one, while the fit uses the supplied weights.
 
         Returns
         --------
@@ -378,13 +378,15 @@ class CoxTimeVaryingFitter(SemiParametricRegressionFitter, ProportionalHazardMix
 
         i = 0
         converging = True
-        ll, previous_ll = 0, 0
+        delta = np.zeros_like(beta)
+        convergence = utils._CoxConvergence(weights, events, precision, r_precision)
         start_time = time.time()
 
         step_sizer = StepSizer(step_size)
         step_size = step_sizer.next()
 
         while converging:
+            beta += delta
             i += 1
 
             if self.strata is None:
@@ -453,12 +455,7 @@ https://lifelines.readthedocs.io/en/latest/Examples.html#problems-with-convergen
                 )
 
             # convergence criteria
-            if norm_delta < precision:
-                converging, completed = False, True
-            elif previous_ll > 0 and abs(ll - previous_ll) / (-previous_ll) < r_precision:
-                # this is what R uses by default with r_precision=1e-9
-                converging, completed = False, True
-            elif newton_decrement < precision:
+            if convergence.converged(ll, norm_delta, newton_decrement):
                 converging, completed = False, True
             elif i >= max_steps:
                 # 50 iterations steps with N-R is a lot.
@@ -466,7 +463,7 @@ https://lifelines.readthedocs.io/en/latest/Examples.html#problems-with-convergen
                 converging, completed = False, False
             elif step_size <= 0.0001:
                 converging, completed = False, False
-            elif abs(ll) < 0.0001 and norm_delta > 1.0:
+            elif abs(convergence.log_likelihood) < 0.0001 and norm_delta > 1.0:
                 warnings.warn(
                     "The log-likelihood is getting suspiciously close to 0 and the delta is still large. There may be complete separation in the dataset. This may result in incorrect inference of coefficients. \
 See https://stats.stackexchange.com/questions/11109/how-to-deal-with-perfect-separation-in-logistic-regression\n",
@@ -475,8 +472,6 @@ See https://stats.stackexchange.com/questions/11109/how-to-deal-with-perfect-sep
                 converging, completed = False, False
 
             step_size = step_sizer.update(norm_delta).next()
-
-            beta += delta
 
         if show_progress and completed:
             print("Convergence completed after %d iterations." % (i))

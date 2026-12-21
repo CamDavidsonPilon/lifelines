@@ -1523,6 +1523,28 @@ def covariates_from_event_matrix(df, id_col) -> pd.DataFrame:
     )
 
 
+class _CoxConvergence:
+    """Evaluate stopping rules on the scale where case weights average one."""
+
+    def __init__(self, weights, events, precision, r_precision):
+        self.scale = weights.mean()
+        # Scaling weights by c multiplies each risk sum by c, adding log(c)
+        # to its log denominator once per weighted event. Undo this only for stopping.
+        self.offset = weights[events].sum() * np.log(self.scale)
+        self.precision = precision
+        self.r_precision = r_precision
+        self.log_likelihood = None
+
+    def converged(self, ll, norm_delta, newton_decrement):
+        previous = self.log_likelihood
+        self.log_likelihood = (ll + self.offset) / self.scale
+        return (
+            norm_delta < self.precision
+            or newton_decrement < self.precision * self.scale
+            or (previous is not None and abs(self.log_likelihood - previous) < self.r_precision * abs(previous))
+        )
+
+
 class StepSizer:
     """
     This class abstracts complicated step size logic out of the fitters. The API is as follows:
