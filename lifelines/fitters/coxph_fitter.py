@@ -1226,17 +1226,19 @@ class SemiParametricPHFitter(ProportionalHazardMixin, SemiParametricRegressionFi
         self.formula = formula
         self.entry_col = entry_col
 
-        X, T, E, weights, entries, original_index, self._clusters = self._preprocess_dataframe(df)
+        X, T, E, weights, entries, original_index, self._clusters, restore_indexer = self._preprocess_dataframe(df)
 
         self.durations = T.copy()
         self.event_observed = E.copy()
         self.weights = weights.copy()
-        self.entries = entries
+        self.entries = None if entries is None else entries.copy()
 
         if self.strata is not None:
             self.durations.index = original_index
             self.event_observed.index = original_index
             self.weights.index = original_index
+            if self.entries is not None:
+                self.entries.index = original_index
 
         # TODO: doesn't handle weights, nor strata
         self._central_values = self._compute_central_values_of_raw_training_data(df, self.strata)
@@ -1285,26 +1287,40 @@ class SemiParametricPHFitter(ProportionalHazardMixin, SemiParametricRegressionFi
         if hasattr(self, "_concordance_index_"):
             del self._concordance_index_
 
+        # Fitting sorts by time. Put the stored columns back in the caller's row order.
+        self.durations = self.durations.iloc[restore_indexer]
+        self.event_observed = self.event_observed.iloc[restore_indexer]
+        self.weights = self.weights.iloc[restore_indexer]
+        if self.entries is not None:
+            self.entries = self.entries.iloc[restore_indexer]
+
         return self
 
     def _preprocess_dataframe(
         self, df: DataFrame
-    ) -> Tuple[DataFrame, Series, Series, Series, Optional[Series], Index, Optional[Series]]:
+    ) -> Tuple[DataFrame, Series, Series, Series, Optional[Series], Index, Optional[Series], ndarray]:
         # this should be a pure function
 
         df = df.copy()
+
+        # Tag rows so we can undo the sort below without a second, possibly different, sort.
+        row_order_col = "_ll_original_row_order"
+        while row_order_col in df.columns:
+            row_order_col += "_"
+        df[row_order_col] = np.arange(len(df))
 
         if self.strata is not None:
             sort_by = utils._to_list(self.strata) + (
                 [self.duration_col, self.event_col] if self.event_col else [self.duration_col]
             )
-            df = df.sort_values(by=sort_by)
-            original_index = df.index.copy()
-            df = df.set_index(self.strata)
         else:
             sort_by = [self.duration_col, self.event_col] if self.event_col else [self.duration_col]
-            df = df.sort_values(by=sort_by)
-            original_index = df.index.copy()
+
+        df = df.sort_values(by=sort_by)
+        restore_indexer = np.argsort(df.pop(row_order_col).to_numpy(), kind="mergesort")
+        original_index = df.index.copy()
+        if self.strata is not None:
+            df = df.set_index(self.strata)
 
         # Extract time, event and metadata
         T = df.pop(self.duration_col)
@@ -1333,7 +1349,7 @@ class SemiParametricPHFitter(ProportionalHazardMixin, SemiParametricRegressionFi
 
         self._check_values_pre_fitting(X, T, E, W, entries)
 
-        return X, T, E, W, entries, original_index, _clusters
+        return X, T, E, W, entries, original_index, _clusters, restore_indexer
 
     def _check_values_post_fitting(self, X, T, E, W):
         """
