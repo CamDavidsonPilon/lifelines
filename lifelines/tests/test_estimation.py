@@ -3007,6 +3007,35 @@ class TestCoxPHFitterPieces:
 
 
 class TestCoxPHFitter:
+    @pytest.mark.parametrize("scale", [1 / 432, 1e-8, 1e-10])
+    def test_rescaling_weights_preserves_cox_fit(self, rossi, scale):
+        reference = CoxPHFitter().fit(rossi, "week", "arrest")
+        with pytest.warns(StatisticalWarning, match="weights are not integers"):
+            weighted = CoxPHFitter().fit(rossi.assign(w=scale), "week", "arrest", weights_col="w")
+        npt.assert_allclose(weighted.params_, reference.params_, atol=1e-8)
+        npt.assert_allclose(weighted.variance_matrix_ * scale, reference.variance_matrix_, atol=1e-10)
+        expected = scale * (reference.log_likelihood_ - rossi["arrest"].sum() * np.log(scale))
+        npt.assert_allclose(weighted.log_likelihood_, expected, rtol=1e-10)
+
+    def test_relative_stopping_with_unequal_stratified_weights(self, rossi):
+        weights = np.where(rossi["arrest"], 2, 1)
+
+        def fit(scale):
+            return CoxPHFitter(strata="race").fit(
+                rossi.assign(w=weights * scale), "week", "arrest", weights_col="w",
+                fit_options={"r_precision": 0.01, "precision": 1e-12},
+            )
+
+        npt.assert_allclose(fit(1).params_, fit(100).params_, atol=1e-8)
+
+    def test_cox_penalty_keeps_its_input_scale(self, rossi):
+        def fit(weight, penalty):
+            return CoxPHFitter(penalizer=penalty).fit(rossi.assign(w=weight), "week", "arrest", weights_col="w")
+
+        reference = fit(1, 0.1)
+        npt.assert_allclose(fit(100, 10).params_, reference.params_, atol=1e-8)
+        assert not np.allclose(fit(100, 0.1).params_, reference.params_)
+
     @pytest.fixture
     def cph(self):
         return CoxPHFitter()
