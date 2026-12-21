@@ -234,7 +234,6 @@ class NelsonAalenFitter(UnivariateFitter):
 
         timeline = self.timeline
         z = inv_normal_cdf(1 - self.alpha / 2)
-        self._cumulative_sq.iloc[0] = 0
         var_hazard_ = self._cumulative_sq.diff().fillna(self._cumulative_sq.iloc[0])
         C = var_hazard_.values != 0.0  # only consider the points with jumps
         std_hazard_ = np.sqrt(
@@ -242,9 +241,11 @@ class NelsonAalenFitter(UnivariateFitter):
             / (bandwidth**2)
             * np.dot(epanechnikov_kernel(timeline[:, None], timeline[C][None, :], bandwidth) ** 2, var_hazard_.values[C])
         )
+        # Log-scale limits are undefined where the smoothed hazard is zero.
+        width = np.divide(z * std_hazard_, hazard_, out=np.full_like(std_hazard_, np.nan), where=hazard_ != 0)
         values = {
-            self.ci_labels[0]: hazard_ * np.exp(z * std_hazard_ / hazard_),
-            self.ci_labels[1]: hazard_ * np.exp(-z * std_hazard_ / hazard_),
+            self.ci_labels[0]: hazard_ * np.exp(-width),
+            self.ci_labels[1]: hazard_ * np.exp(width),
         }
         return pd.DataFrame(values, index=timeline)
 
