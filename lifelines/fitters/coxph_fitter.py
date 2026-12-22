@@ -1514,11 +1514,21 @@ estimate the variances. See paper "Variance estimation when using inverse probab
                     h += _h
                     ll_ += _ll
 
-            if i == 1 and np.all(beta == 0):
-                # this is a neat optimization, the null partial likelihood
-                # is the same as the full partial but evaluated at zero.
-                # if the user supplied a non-trivial initial point, we need to delay this.
-                self._ll_null_ = ll_
+            if i == 1:
+                # The null partial likelihood is the full partial likelihood
+                # evaluated at zero. With a non-trivial initial point that
+                # takes one extra evaluation; without it, ll_ already is it.
+                if np.all(beta == 0):
+                    self._ll_null_ = ll_
+                elif self.strata is None:
+                    self._ll_null_ = get_gradients(X, T, E, weights, entries, zeros((d,)))[2]
+                else:
+                    self._ll_null_ = sum(
+                        _ll
+                        for _h, _g, _ll in self._partition_by_strata_and_apply(
+                            X, T, E, weights, entries, get_gradients, zeros((d,))
+                        )
+                    )
 
             if isinstance(self.penalizer, np.ndarray) or self.penalizer > 0:
                 ll_ -= elastic_net_penalty(beta, 1.3**i)
@@ -2203,9 +2213,9 @@ See https://stats.stackexchange.com/q/11109/11867 for more.\n",
         df = pd.DataFrame({"T": self.durations, "E": self.event_observed, "W": self.weights})
         if self.entry_col is not None:
             df["entry"] = self.entries
-            trivial_model = self.__class__().fit_right_censoring(df, "E", weights_col="W", entry_col="entry")
-        else:
-            trivial_model = self.__class__().fit_right_censoring(df, "E", weights_col="W")
+        trivial_model = self.__class__().fit_right_censoring(
+            df, "T", event_col="E", weights_col="W", entry_col="entry" if self.entry_col is not None else None
+        )
         return trivial_model.log_likelihood_
 
     def log_likelihood_ratio_test(self) -> StatisticalResult:
