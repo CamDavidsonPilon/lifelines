@@ -400,11 +400,23 @@ class CoxTimeVaryingFitter(SemiParametricRegressionFitter, ProportionalHazardMix
                     h += _h
                     ll += _ll
 
-            if i == 1 and np.all(beta == 0):
-                # this is a neat optimization, the null partial likelihood
-                # is the same as the full partial but evaluated at zero.
-                # if the user supplied a non-trivial initial point, we need to delay this.
-                self._log_likelihood_null = ll
+            if i == 1:
+                # The null partial likelihood is the full partial likelihood
+                # evaluated at zero. With a non-trivial initial point that
+                # takes one extra evaluation; without it, ll already is it.
+                if np.all(beta == 0):
+                    self._log_likelihood_null = ll
+                elif self.strata is None:
+                    self._log_likelihood_null = self._get_gradients(
+                        df.values, events.values, start.values, stop.values, weights.values, np.zeros((d,))
+                    )[2]
+                else:
+                    self._log_likelihood_null = sum(
+                        _ll
+                        for _h, _g, _ll in self._partition_by_strata_and_apply(
+                            df, events, start, stop, weights, self._get_gradients, np.zeros((d,))
+                        )
+                    )
 
             if isinstance(self.penalizer, np.ndarray) or self.penalizer > 0:
                 ll -= penalizer(beta, 1.5**i)
@@ -713,16 +725,26 @@ See https://stats.stackexchange.com/questions/11109/how-to-deal-with-perfect-sep
             ll_null = self._log_likelihood_null
 
         else:
-            trivial_dataset = self.start_stop_and_events
-            trivial_dataset = trivial_dataset.join(self.weights)
+            trivial_dataset = self.start_stop_and_events.copy()
+            # Assign by position: joining on the (duplicated) id/strata
+            # index would multiply rows.
+            trivial_dataset["__weights"] = self.weights.values
             trivial_dataset = trivial_dataset.reset_index()
+            # reset_index adds an "index" covariate when there was no
+            # strata/id index to restore; it is not part of the model.
+            if (
+                "index" in trivial_dataset
+                and self.id_col != "index"
+                and not (self.strata is not None and "index" in utils._to_list(self.strata))
+            ):
+                trivial_dataset = trivial_dataset.drop(columns=["index"])
             ll_null = (
                 CoxTimeVaryingFitter()
                 .fit(
                     trivial_dataset,
-                    start_col=self.start_col,
-                    stop_col=self.stop_col,
-                    event_col=self.event_col,
+                    start_col="start",
+                    stop_col="stop",
+                    event_col="event",
                     id_col=self.id_col,
                     weights_col="__weights",
                     strata=self.strata,

@@ -4338,6 +4338,17 @@ log-likelihood ratio test = 33.27 on 7 df
             with_weights = cph.log_likelihood_ratio_test()
             assert with_weights.test_statistic != without_weights.test_statistic
 
+    def test_likelihood_ratio_test_is_invariant_to_initial_point(self, rossi):
+        # The null log-likelihood is evaluated at beta = 0, so where the
+        # optimizer starts cannot change the test statistic.
+        cph = CoxPHFitter().fit(rossi, "week", "arrest")
+        cph_initial = CoxPHFitter().fit(rossi, "week", "arrest", initial_point=0.1 * np.ones(7))
+        npt.assert_allclose(
+            cph_initial.log_likelihood_ratio_test().test_statistic,
+            cph.log_likelihood_ratio_test().test_statistic,
+        )
+        npt.assert_allclose(cph.log_likelihood_ratio_test().test_statistic, 33.27, atol=0.01)
+
     def test_log_likelihood_test_against_R_with_weights(self, rossi):
         """
         df <- data.frame(
@@ -5506,6 +5517,14 @@ class TestCoxTimeVaryingFitter:
         assert abs(test_stat - 15.1) < 0.1
         assert abs(p_value - 0.00448) < 0.001
         assert deg_of_freedom == 4
+
+    def test_likelihood_ratio_test_is_invariant_to_initial_point(self, heart):
+        ctv = CoxTimeVaryingFitter().fit(heart, id_col="id", event_col="event")
+        ctv_initial = CoxTimeVaryingFitter().fit(heart, id_col="id", event_col="event", initial_point=np.full(4, 0.1))
+        npt.assert_allclose(
+            ctv_initial.log_likelihood_ratio_test().test_statistic,
+            ctv.log_likelihood_ratio_test().test_statistic,
+        )
 
     def test_error_thrown_weights_are_nonpositive(self, ctv, heart):
         heart["weights"] = -1
