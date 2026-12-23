@@ -38,34 +38,52 @@ _CONVERGENCE_DOCS = dedent(
 )
 
 
-def _km_censoring_survival(T: np.ndarray, E: np.ndarray) -> tuple:
+def _km_censoring_survival(T: np.ndarray, E: np.ndarray, case_weights: np.ndarray) -> tuple:
     """
-    Estimate G(t) = P(censoring > t) via Kaplan-Meier.
+    Kaplan-Meier estimate of the censoring survival function G.
 
-    Censoring is the "event" here; actual observed events are treated as
-    censored in this KM.  Returns (times, G_values) as 1-D arrays, where
-    G_values[i] = P(C > times[i]).
+    Returns (times, G_values), where G_values[i] = P(C > times[i]). A subject
+    censored at the time of an event is censored just after it, so subjects with
+    an event at t are not at risk of being censored at t.
     """
-    from lifelines import KaplanMeierFitter
+    censored = E == 0
+    times = np.unique(T[censored])
+    n_censored = np.array([case_weights[censored & (T == t)].sum() for t in times])
+    at_risk = np.array([case_weights[(T > t) | (censored & (T == t))].sum() for t in times])
+    return times, np.cumprod(1.0 - n_censored / at_risk)
 
-    kmf = KaplanMeierFitter()
-    kmf.fit(T, event_observed=(E == 0))
-    sf = kmf.survival_function_
-    return sf.index.values.astype(float), sf.iloc[:, 0].values.astype(float)
 
-
-def _eval_step(times_sorted: np.ndarray, values: np.ndarray, t: Union[float, np.ndarray]) -> np.ndarray:
+def _left_limit(times: np.ndarray, values: np.ndarray, t: np.ndarray) -> np.ndarray:
     """
-    Evaluate a right-continuous step function defined at (times_sorted, values)
-    at one or many query points.  Returns the value just after the last step
-    that is <= t, or 1.0 if t < times_sorted[0].
+    Evaluate G(t-) for a survival function that takes `values` from `times` onwards.
     """
-    t = np.asarray(t, dtype=float)
-    scalar = t.ndim == 0
-    t = np.atleast_1d(t)
-    idx = np.searchsorted(times_sorted, t, side="right") - 1
-    result = np.where(idx < 0, 1.0, values[np.clip(idx, 0, len(values) - 1)])
-    return float(result[0]) if scalar else result
+    return np.concatenate([[1.0], values])[np.searchsorted(times, t, side="left")]
+
+
+def _risk_set_weights(
+    tj: float,
+    T: np.ndarray,
+    competing: np.ndarray,
+    case_weights: np.ndarray,
+    G_times: np.ndarray,
+    G_vals: np.ndarray,
+) -> np.ndarray:
+    """
+    Weights of the subjects in the subdistribution risk set at event time tj.
+
+      - Subjects with T_i >= tj have weight 1.
+      - Subjects with a competing event at T_i < tj stay in the risk set with
+        weight G(tj-) / G(T_i-), the probability of being uncensored at tj given
+        that they were at T_i.
+      - All other subjects have weight 0.
+
+    Each is multiplied by the case weight. G(T_i-) is positive, because subject i
+    was still under observation at T_i.
+    """
+    w = np.where(T >= tj, 1.0, 0.0)
+    comp_before = competing & (T < tj)
+    w[comp_before] = _left_limit(G_times, G_vals, tj) / _left_limit(G_times, G_vals, T[comp_before])
+    return w * case_weights
 
 
 def _compute_fine_gray_derivatives(
@@ -77,16 +95,14 @@ def _compute_fine_gray_derivatives(
     G_vals: np.ndarray,
     beta: np.ndarray,
     event_times_k: np.ndarray,
+    case_weights: np.ndarray,
 ) -> tuple:
     """
     Return (gradient, hessian, log_partial_likelihood) for Fine-Gray model.
 
-    The modified risk set R̃(t) at each event time t includes:
-      - All subjects with T_i >= t (standard risk set), weight = 1
-      - Subjects with a competing event at T_i < t, IPCW weight = G(T_i)/G(t)
-    Censored subjects and subjects with event-of-interest at T_i < t are excluded.
+    See `_risk_set_weights` for the modified risk set. Ties use Breslow's method.
     """
-    n, d = X.shape
+    d = X.shape[1]
     scores = np.exp(X @ beta)  # (n,)
 
     log_lik = 0.0
@@ -94,37 +110,15 @@ def _compute_fine_gray_derivatives(
     hessian = np.zeros((d, d))
 
     for tj in event_times_k:
-        G_tj = _eval_step(G_times, G_vals, tj)
-        if G_tj < 1e-12:
-            continue
-
-        # --- modified risk set weights ---
-        w = np.zeros(n)
-        w[T >= tj] = 1.0
-
-        comp_before = competing & (T < tj)
-        if comp_before.any():
-            G_Ti = _eval_step(G_times, G_vals, T[comp_before])
-            w[comp_before] = np.where(G_Ti > 0, G_Ti / G_tj, 0.0)
-
-        ws = w * scores  # (n,) weighted scores
+        ws = _risk_set_weights(tj, T, competing, case_weights, G_times, G_vals) * scores
         S0 = ws.sum()
-        if S0 < 1e-12:
-            continue
-
-        S1 = X.T @ ws  # (d,)
-        mean_x = S1 / S0
-
-        # S2 = X' diag(ws) X  =  (d, d)
-        Xw = X * ws[:, None]  # (n, d)
-        S2 = Xw.T @ X  # (d, d)
+        mean_x = X.T @ ws / S0
+        S2 = (X * ws[:, None]).T @ X  # (d, d)
 
         mask_j = event_k & (T == tj)
-        n_j = int(mask_j.sum())
-        if n_j == 0:
-            continue
-
-        sum_x_j = X[mask_j].sum(0)  # (d,)
+        w_j = case_weights[mask_j]
+        n_j = w_j.sum()
+        sum_x_j = w_j @ X[mask_j]  # (d,)
 
         log_lik += float(sum_x_j @ beta) - n_j * np.log(S0)
         gradient += sum_x_j - n_j * mean_x
@@ -142,31 +136,17 @@ def _breslow_baseline(
     G_vals: np.ndarray,
     beta: np.ndarray,
     event_times_k: np.ndarray,
+    case_weights: np.ndarray,
 ) -> pd.Series:
     """
     Breslow estimator for the baseline cumulative subdistribution hazard Λ̃₀(t).
     """
-    n = len(T)
     scores = np.exp(X @ beta)
 
     dH = []
     for tj in event_times_k:
-        G_tj = _eval_step(G_times, G_vals, tj)
-        if G_tj < 1e-12:
-            dH.append(0.0)
-            continue
-
-        w = np.zeros(n)
-        w[T >= tj] = 1.0
-        comp_before = competing & (T < tj)
-        if comp_before.any():
-            G_Ti = _eval_step(G_times, G_vals, T[comp_before])
-            w[comp_before] = np.where(G_Ti > 0, G_Ti / G_tj, 0.0)
-
-        S0 = (w * scores).sum()
-        mask_j = event_k & (T == tj)
-        n_j = int(mask_j.sum())
-        dH.append(n_j / S0 if S0 > 1e-12 else 0.0)
+        S0 = (_risk_set_weights(tj, T, competing, case_weights, G_times, G_vals) * scores).sum()
+        dH.append(case_weights[event_k & (T == tj)].sum() / S0)
 
     cumh = np.cumsum(dH)
     return pd.Series(cumh, index=event_times_k, name="baseline_cumulative_subdistribution_hazard_")
@@ -192,7 +172,7 @@ class FineGrayFitter(SemiParametricRegressionFitter):
     Estimation uses the two-weight IPCW partial likelihood of Fine & Gray (1999).
     Censored subjects are excluded from the modified risk set; subjects who
     experienced a competing event before time :math:`t` are re-entered with
-    an inverse-probability-of-censoring weight :math:`G(T_i^-)/G(t^-)`, where
+    an inverse-probability-of-censoring weight :math:`G(t^-)/G(T_i^-)`, where
     :math:`G(\cdot)` is the Kaplan-Meier estimate of the censoring survival
     function.
 
@@ -315,13 +295,14 @@ class FineGrayFitter(SemiParametricRegressionFitter):
         check_nans_or_infs(pd.Series(E.astype(float)))
 
         if event_of_interest not in E:
-            raise ValueError(
-                "event_of_interest=%d not found in event_col '%s'." % (event_of_interest, event_col)
-            )
+            raise ValueError("event_of_interest=%d not found in event_col '%s'." % (event_of_interest, event_col))
 
         # weights
         if weights_col is not None:
             weights = df[weights_col].values.astype(float)
+            check_nans_or_infs(pd.Series(weights))
+            if (weights <= 0).any():
+                raise ValueError("All weights in '%s' must be positive." % weights_col)
         else:
             weights = np.ones(len(T))
 
@@ -335,8 +316,7 @@ class FineGrayFitter(SemiParametricRegressionFitter):
         non_numeric = X_df.select_dtypes(exclude=[np.number]).columns.tolist()
         if non_numeric:
             raise TypeError(
-                "Covariates must be numeric. Non-numeric columns: %s. "
-                "Encode categoricals before fitting." % non_numeric
+                "Covariates must be numeric. Non-numeric columns: %s. " "Encode categoricals before fitting." % non_numeric
             )
 
         covariate_names = list(X_df.columns)
@@ -351,7 +331,7 @@ class FineGrayFitter(SemiParametricRegressionFitter):
             raise ValueError("No events of type %d found." % event_of_interest)
 
         # --- estimate censoring survival G(t) ---
-        G_times, G_vals = _km_censoring_survival(T, E)
+        G_times, G_vals = _km_censoring_survival(T, E, weights)
 
         event_times_k = np.sort(np.unique(T[event_k]))
 
@@ -361,7 +341,7 @@ class FineGrayFitter(SemiParametricRegressionFitter):
         converged = False
         for step_i in range(max_steps):
             gradient, hessian, log_lik = _compute_fine_gray_derivatives(
-                X, T, event_k, competing, G_times, G_vals, beta, event_times_k
+                X, T, event_k, competing, G_times, G_vals, beta, event_times_k, weights
             )
             grad_norm = np.linalg.norm(gradient)
 
@@ -376,8 +356,7 @@ class FineGrayFitter(SemiParametricRegressionFitter):
                 delta = spsolve(-hessian, gradient)
             except (LinAlgError, ValueError):
                 warnings.warn(
-                    "Hessian was singular at iteration %d. Fitting may be unreliable.\n%s"
-                    % (step_i, _CONVERGENCE_DOCS),
+                    "Hessian was singular at iteration %d. Fitting may be unreliable.\n%s" % (step_i, _CONVERGENCE_DOCS),
                     ConvergenceWarning,
                     stacklevel=2,
                 )
@@ -388,15 +367,14 @@ class FineGrayFitter(SemiParametricRegressionFitter):
 
         if not converged:
             warnings.warn(
-                "FineGrayFitter did not converge. Try increasing max_steps or scaling covariates.\n%s"
-                % _CONVERGENCE_DOCS,
+                "FineGrayFitter did not converge. Try increasing max_steps or scaling covariates.\n%s" % _CONVERGENCE_DOCS,
                 ConvergenceWarning,
                 stacklevel=2,
             )
 
         # --- final quantities at beta_hat ---
         gradient, hessian, log_lik = _compute_fine_gray_derivatives(
-            X, T, event_k, competing, G_times, G_vals, beta, event_times_k
+            X, T, event_k, competing, G_times, G_vals, beta, event_times_k, weights
         )
 
         try:
@@ -424,7 +402,7 @@ class FineGrayFitter(SemiParametricRegressionFitter):
         )
 
         self.baseline_cumulative_subdistribution_hazard_ = _breslow_baseline(
-            X, T, event_k, competing, G_times, G_vals, beta, event_times_k
+            X, T, event_k, competing, G_times, G_vals, beta, event_times_k, weights
         )
         self.baseline_cumulative_incidence_ = pd.Series(
             1.0 - np.exp(-self.baseline_cumulative_subdistribution_hazard_.values),
@@ -518,8 +496,8 @@ class FineGrayFitter(SemiParametricRegressionFitter):
         else:
             query_times = np.atleast_1d(np.asarray(times, dtype=float))
 
-        # interpolate baseline cumulative hazard at query times
-        cumh_at_t = np.interp(query_times, baseline_times, baseline_cumh, left=0.0, right=baseline_cumh[-1])
+        # the baseline cumulative hazard is constant between event times
+        cumh_at_t = np.concatenate([[0.0], baseline_cumh])[np.searchsorted(baseline_times, query_times, side="right")]
 
         # CIF = 1 - exp(-exp(lp) * Λ₀(t))
         # shape: (len(query_times), n_subjects)
@@ -682,8 +660,10 @@ class FineGrayFitter(SemiParametricRegressionFitter):
     def __repr__(self) -> str:
         classname = self.__class__.__name__
         if hasattr(self, "_n_training_rows"):
-            return (
-                "<lifelines.%s: fitted with %d observations, %d events of interest (cause %d)>"
-                % (classname, self._n_training_rows, self._n_events_k, self.event_of_interest)
+            return "<lifelines.%s: fitted with %d observations, %d events of interest (cause %d)>" % (
+                classname,
+                self._n_training_rows,
+                self._n_events_k,
+                self.event_of_interest,
             )
         return "<lifelines.%s>" % classname
