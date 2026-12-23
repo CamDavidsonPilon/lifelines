@@ -29,13 +29,18 @@ __all__ = ["FlexibleParametricPHFitter"]
 # Restricted Natural Cubic Spline helpers
 # ---------------------------------------------------------------------------
 
-def _rcs_basis(x: np.ndarray, knots: np.ndarray) -> np.ndarray:
-    """
-    Compute the restricted natural cubic spline design matrix.
 
-    Given K knots (boundary + interior), returns a matrix with columns
-    [1, x, v_1(x), ..., v_{K-3}(x)]  (i.e. K-1 columns, no intercept counted
-    separately — intercept is the first column).
+def _rcs_basis(x: np.ndarray, knots: np.ndarray) -> np.ndarray:
+    r"""
+    Restricted cubic spline basis of Royston & Parmar (2002), linear beyond the
+    boundary knots.
+
+    For knots k_1 < ... < k_K, the columns are 1, x, and for each interior knot k_j
+
+    .. math::
+
+        v_j(x) = (x - k_j)_+^3 - \lambda_j (x - k_1)_+^3 - (1 - \lambda_j) (x - k_K)_+^3,
+        \quad \lambda_j = \frac{k_K - k_j}{k_K - k_1}
 
     Parameters
     ----------
@@ -46,74 +51,57 @@ def _rcs_basis(x: np.ndarray, knots: np.ndarray) -> np.ndarray:
 
     Returns
     -------
-    B : ndarray, shape (n, K-1)
-        Design matrix.  The first column is 1 (intercept), second is x,
-        remaining K-3 columns are RCS cubic terms.
+    B : ndarray, shape (n, K)
     """
     x = np.asarray(x, dtype=float)
-    knots = np.asarray(knots, dtype=float)
-    K = len(knots)
-    n = x.shape[0]
+    lower, upper = knots[0], knots[-1]
 
-    # For K knots the RCS has K-1 free parameters:
-    #   K=2 -> 1 col (intercept only, i.e. Exponential baseline)
-    #   K=3 -> 2 cols (intercept + linear, i.e. Weibull baseline)
-    #   K>=4 -> K-1 cols (intercept + linear + K-3 cubic restriction terms)
-    n_cols = K - 1
-    B = np.empty((n, n_cols), dtype=float)
-    B[:, 0] = 1.0
-    if n_cols >= 2:
-        B[:, 1] = x
+    def cube(k):
+        return np.maximum(x - k, 0.0) ** 3
 
-    if n_cols >= 3:
-        t_max = knots[-1]
-        interior = knots[1:-1]  # length K-2 >= 2 when K>=4
-
-        for j, t_j in enumerate(interior[:-1]):  # gives K-3 columns (indices 2 .. K-2)
-            lam = (t_max - t_j) / (t_max - knots[-2])
-            def _relu3(a, c):
-                return np.maximum(a - c, 0.0) ** 3
-            v = _relu3(x, t_j) - lam * _relu3(x, knots[-2]) + (1 - lam) * _relu3(x, t_max)
-            B[:, 2 + j] = v
-
-    return B
+    columns = [np.ones_like(x), x]
+    for k in knots[1:-1]:
+        lam = (upper - k) / (upper - lower)
+        columns.append(cube(k) - lam * cube(lower) - (1 - lam) * cube(upper))
+    return np.column_stack(columns)
 
 
 def _rcs_basis_deriv(x: np.ndarray, knots: np.ndarray) -> np.ndarray:
     """
-    Derivative d/dx of the RCS basis (same columns as _rcs_basis).
-
-    Returns
-    -------
-    dB : ndarray, shape (n, K-1)
+    Derivative d/dx of the columns of _rcs_basis, shape (n, K).
     """
     x = np.asarray(x, dtype=float)
-    knots = np.asarray(knots, dtype=float)
-    K = len(knots)
-    n = x.shape[0]
+    lower, upper = knots[0], knots[-1]
 
-    n_cols = K - 1
-    dB = np.empty((n, n_cols), dtype=float)
-    dB[:, 0] = 0.0   # d(1)/dx = 0
-    if n_cols >= 2:
-        dB[:, 1] = 1.0   # d(x)/dx = 1
+    def square(k):
+        return 3 * np.maximum(x - k, 0.0) ** 2
 
-    if n_cols >= 3:
-        interior = knots[1:-1]
+    columns = [np.zeros_like(x), np.ones_like(x)]
+    for k in knots[1:-1]:
+        lam = (upper - k) / (upper - lower)
+        columns.append(square(k) - lam * square(lower) - (1 - lam) * square(upper))
+    return np.column_stack(columns)
 
-        for j, t_j in enumerate(interior[:-1]):
-            lam = (knots[-1] - t_j) / (knots[-1] - knots[-2])
-            def _relu2(a, c):
-                return np.where(a > c, 3.0 * (a - c) ** 2, 0.0)
-            dv = _relu2(x, t_j) - lam * _relu2(x, knots[-2]) + (1 - lam) * _relu2(x, knots[-1])
-            dB[:, 2 + j] = dv
 
-    return dB
+# Below this slope of the log cumulative hazard, its log is continued linearly.
+_MIN_SLOPE = 1e-6
+
+
+def _log_slope(s_prime: np.ndarray):
+    """
+    log(s_prime) and its derivative, continued linearly below _MIN_SLOPE.
+
+    The likelihood is undefined where the cumulative hazard decreases. The
+    continuation gives the optimizer a finite value and a gradient that leads back.
+    """
+    safe = np.maximum(s_prime, _MIN_SLOPE)
+    return np.log(safe) + (s_prime - safe) / _MIN_SLOPE, 1 / safe
 
 
 # ---------------------------------------------------------------------------
 # Main fitter class
 # ---------------------------------------------------------------------------
+
 
 class FlexibleParametricPHFitter(BaseFitter):
     r"""
@@ -136,13 +124,15 @@ class FlexibleParametricPHFitter(BaseFitter):
     ----------
     n_baseline_knots : int, optional (default 4)
         Total number of knots (boundary + interior).  Must be >= 2.
-        The model has (n_baseline_knots - 1) spline parameters.
+        The model has n_baseline_knots spline parameters. With 2 knots, it is the
+        Weibull model.
     knot_locations : array-like or None, optional
         If provided, overrides automatic knot placement.  Must be in the
         *original time* scale (not log-scale); the fitter converts internally.
         Length must equal n_baseline_knots when provided.
     penalizer : float, optional (default 0.0)
-        L2 penalty on the spline coefficients gamma (not on beta).
+        L2 penalty on the spline coefficients gamma (not on beta). The reported
+        log-likelihood and AIC do not include it.
 
     Attributes
     ----------
@@ -211,6 +201,8 @@ class FlexibleParametricPHFitter(BaseFitter):
         T = df[duration_col].values.astype(float)
         E = df[event_col].values.astype(bool)
 
+        if not E.any():
+            raise ValueError("At least one event is needed.")
         if np.any(T <= 0):
             raise ValueError("All durations must be strictly positive.")
 
@@ -228,23 +220,25 @@ class FlexibleParametricPHFitter(BaseFitter):
         # ---- Knot placement ------------------------------------------
         log_event_times = np.log(T[E])
         if self.knot_locations is not None:
-            knots = np.log(np.asarray(self.knot_locations, dtype=float))
+            locations = np.asarray(self.knot_locations, dtype=float)
+            if len(locations) < 2 or np.any(locations <= 0) or np.any(np.diff(locations) <= 0):
+                raise ValueError("knot_locations must be at least 2 positive and increasing times.")
+            knots = np.log(locations)
             self.n_baseline_knots = len(knots)
         else:
             percentiles = np.linspace(0, 100, self.n_baseline_knots)
             knots = np.percentile(log_event_times, percentiles)
+            if np.any(np.diff(knots) <= 0):
+                raise ValueError("The quantiles of the event times are not distinct, use fewer knots or set knot_locations.")
 
         self.knots_ = knots
-        K = len(knots)         # total knots
-        n_spline = K - 1       # spline params: intercept + linear + (K-3) cubic
+        n_spline = len(knots)  # intercept + linear + one cubic term per interior knot
 
         # ---- Initial parameters -------------------------------------
-        # gamma: start with intercept ~ log(-log(0.5)) scaled by median T,
-        #        slope ~ 1 (Weibull-like), rest 0
+        # Start from the maximum likelihood fit of the exponential model
         gamma0 = np.zeros(n_spline)
-        gamma0[0] = np.log(-np.log(0.5))  # rough intercept for median ~ 1
-        if n_spline > 1:
-            gamma0[1] = 1.0
+        gamma0[0] = np.log(E.sum() / T.sum())
+        gamma0[1] = 1.0
         beta0 = np.zeros(X.shape[1])
         params0 = np.concatenate([gamma0, beta0])
 
@@ -288,7 +282,13 @@ class FlexibleParametricPHFitter(BaseFitter):
         self._gamma = gamma_hat
         self._beta = beta_hat
 
-        self.log_likelihood_ = -result.fun
+        if np.any(_rcs_basis_deriv(log_t[E], knots) @ gamma_hat <= _MIN_SLOPE):
+            warnings.warn(
+                "The fitted cumulative hazard decreases at an event time, the fit is not valid. Use fewer knots.",
+                RuntimeWarning,
+            )
+
+        self.log_likelihood_ = -_neg_ll(gamma_hat, beta_hat, log_t, E, X, knots, penalizer=0.0)
         n_params = len(params_hat)
         self.AIC_ = 2 * n_params - 2 * self.log_likelihood_
 
@@ -299,12 +299,8 @@ class FlexibleParametricPHFitter(BaseFitter):
         # Pass a single dummy row for X (baseline, no covariates)
         H0 = self._cumulative_hazard_internal(gamma_hat, np.zeros((1, 0)), fine_times)
         H0_vec = H0[:, 0]  # (500,)
-        self.baseline_cumulative_hazard_ = pd.DataFrame(
-            H0_vec, index=fine_times, columns=["baseline cumulative hazard"]
-        )
-        self.baseline_survival_ = pd.DataFrame(
-            np.exp(-H0_vec), index=fine_times, columns=["baseline survival"]
-        )
+        self.baseline_cumulative_hazard_ = pd.DataFrame(H0_vec, index=fine_times, columns=["baseline cumulative hazard"])
+        self.baseline_survival_ = pd.DataFrame(np.exp(-H0_vec), index=fine_times, columns=["baseline survival"])
 
         return self
 
@@ -351,9 +347,7 @@ class FlexibleParametricPHFitter(BaseFitter):
         H = self.predict_cumulative_hazard(X, times)
         return np.exp(-H)
 
-    def predict_median(
-        self, X: Union[pd.DataFrame, np.ndarray]
-    ) -> pd.Series:
+    def predict_median(self, X: Union[pd.DataFrame, np.ndarray]) -> pd.Series:
         """
         Return the predicted median survival time for each subject (the time
         where S(t | x) = 0.5, i.e. H(t | x) = log(2)).
@@ -369,9 +363,7 @@ class FlexibleParametricPHFitter(BaseFitter):
         medians = []
         target = np.log(2.0)  # H = log(2) <=> S = 0.5
 
-        # RCS extrapolates linearly outside boundary knots; that linear slope
-        # can be negative, so we must not search arbitrarily far outside the
-        # knot range.  Instead scan a grid inside [t_min/100, t_max * 200]
+        # Scan a grid inside [t_min/100, t_max * 200]
         # to find a valid (lo, hi) bracket then refine with brentq.
         scan_lo = t_min * 1e-4
         scan_hi = t_max * 200.0
@@ -380,9 +372,7 @@ class FlexibleParametricPHFitter(BaseFitter):
 
         for i in range(X_arr.shape[0]):
             xi = X_arr[i : i + 1, :]
-            H_scan = self._cumulative_hazard_internal(
-                self._gamma, xi, scan_times
-            )[:, 0]  # (n_scan,)
+            H_scan = self._cumulative_hazard_internal(self._gamma, xi, scan_times)[:, 0]  # (n_scan,)
 
             def h_minus_target(t):
                 H = self._cumulative_hazard_internal(self._gamma, xi, np.array([t]))
@@ -437,11 +427,11 @@ class FlexibleParametricPHFitter(BaseFitter):
         """
         n_subjects = X.shape[0]
         log_t = np.log(np.clip(times, 1e-300, np.inf))
-        B = _rcs_basis(log_t, self.knots_)            # (n_times, n_spline)
-        log_H0 = B @ gamma                            # (n_times,)
+        B = _rcs_basis(log_t, self.knots_)  # (n_times, n_spline)
+        log_H0 = B @ gamma  # (n_times,)
 
         if X.shape[1] > 0:
-            Xbeta = X @ self._beta                    # (n_subjects,)
+            Xbeta = X @ self._beta  # (n_subjects,)
             log_H = log_H0[:, np.newaxis] + Xbeta[np.newaxis, :]
         else:
             # Baseline-only: replicate the baseline curve for each subject
@@ -480,6 +470,7 @@ class FlexibleParametricPHFitter(BaseFitter):
 # Log-likelihood and gradient (pure numpy, no autograd)
 # ---------------------------------------------------------------------------
 
+
 def _neg_ll(
     gamma: np.ndarray,
     beta: np.ndarray,
@@ -499,31 +490,29 @@ def _neg_ll(
 
     so log(dH/dt) = log H + log(dB/d(log t) @ gamma) - log t
     """
-    B = _rcs_basis(log_t, knots)          # (n, n_spline)
-    dB = _rcs_basis_deriv(log_t, knots)   # (n, n_spline)
+    B = _rcs_basis(log_t, knots)  # (n, n_spline)
+    dB = _rcs_basis_deriv(log_t, knots)  # (n, n_spline)
 
-    log_H0 = B @ gamma                    # (n,)
+    log_H0 = B @ gamma  # (n,)
 
     if X.shape[1] > 0:
         Xbeta = X @ beta
     else:
         Xbeta = 0.0
 
-    log_H = log_H0 + Xbeta               # (n,)
-    H = np.exp(log_H)                     # (n,)
+    log_H = log_H0 + Xbeta  # (n,)
+    H = np.exp(log_H)  # (n,)
 
     # derivative of spline w.r.t. log_t
-    s_prime = dB @ gamma                  # (n,)
+    s_prime = dB @ gamma  # (n,)
     # h(t) = H(t) * s'(log t) / t  => log h = log H + log(s') - log t
-    # guard against s_prime <= 0 (non-monotone region) with a small floor
-    s_prime_safe = np.where(s_prime > 0, s_prime, 1e-300)
-    log_h = log_H + np.log(s_prime_safe) - log_t
+    log_h = log_H + _log_slope(s_prime)[0] - log_t
 
     ll = np.sum(E * log_h - H)
 
     # L2 penalty on gamma (not beta)
     if penalizer > 0:
-        ll -= penalizer * np.sum(gamma ** 2)
+        ll -= penalizer * np.sum(gamma**2)
 
     return -ll
 
@@ -553,14 +542,13 @@ def _neg_ll_grad(
     log_H = log_H0 + Xbeta
     H = np.exp(log_H)
 
-    s_prime = dB @ gamma
-    s_prime_safe = np.where(s_prime > 0, s_prime, 1e-300)
+    d_log_slope = _log_slope(dB @ gamma)[1]
 
     # --- gradient w.r.t. gamma ----------------------------------------
     # ll = sum_i { d_i * (B_i @ g  + log(dB_i @ g) - log t_i)  - exp(B_i@g + Xb) }
     # dll/dg_k = sum_i { d_i * (B_ik + dB_ik / s'_i)  - H_i * B_ik }
     d_gamma = np.sum(
-        E[:, None] * (B + dB / s_prime_safe[:, None]) - H[:, None] * B,
+        E[:, None] * (B + dB * d_log_slope[:, None]) - H[:, None] * B,
         axis=0,
     )
 
