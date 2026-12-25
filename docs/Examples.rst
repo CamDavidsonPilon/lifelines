@@ -978,6 +978,8 @@ Serialize a *lifelines* model to disk
 
 When you want to save (and later load) a *lifelines* model to disk, you can use the `loads` and `dumps` API from most popular serialization library (dill, pickle, joblib):
 
+.. warning:: ``dill``, ``pickle`` and ``joblib`` reconstruct an object by executing the instructions embedded in the serialized data, so loading a saved model runs whatever code that file contains. A maliciously crafted file can execute arbitrary code the moment it is loaded, before you read ``.summary`` or call any other method. Only deserialize models that you created yourself or obtained from a fully trusted, authenticated source; never load a *lifelines* model received over a network or from an untrusted third party. This is a property of Python serialization in general, not of *lifelines* specifically.
+
 .. code-block:: python
 
     from dill import loads, dumps
