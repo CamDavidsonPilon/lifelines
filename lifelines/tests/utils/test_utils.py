@@ -681,6 +681,17 @@ class TestLongDataFrameUtils(object):
         )
         assert_frame_equal(expected, df, check_like=True)
 
+    def test_delay_does_not_modify_cv(self):
+        seed_df = pd.DataFrame.from_records([{"id": 1, "start": 0, "stop": 10, "E": 1}])
+        cv = pd.DataFrame.from_records([{"id": 1, "t": 0, "var": 1}, {"id": 1, "t": 4, "var": 2}])
+        original = cv.copy()
+
+        first = utils.add_covariate_to_timeline(seed_df, cv, "id", "t", "E", delay=2)
+        second = utils.add_covariate_to_timeline(seed_df, cv, "id", "t", "E", delay=2)
+
+        assert_frame_equal(cv, original)
+        assert_frame_equal(first, second)
+
     def test_delay(self, cv2):
         seed_df = pd.DataFrame.from_records([{"id": 1, "start": 0, "stop": 50, "E": 1}])
 
