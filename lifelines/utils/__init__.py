@@ -1631,7 +1631,7 @@ def map_leading_space(list) -> List[str]:
     return [leading_space(c) for c in list]
 
 
-def interpolate_at_times(df_or_series, new_times) -> ndarray:
+def interpolate_at_times(df_or_series, new_times, *, left=None) -> ndarray:
     """
 
 
@@ -1640,13 +1640,15 @@ def interpolate_at_times(df_or_series, new_times) -> ndarray:
     df_or_series: Pandas DataFrame or Series
     new_times: iterable, numpy array
          can be a n-d array, list.
+    left: float, optional
+         Value before the first index. Defaults to the first observed value.
 
     """
 
     assert df_or_series.index.is_monotonic_increasing, "df_or_series must be a increasing index."
     t = df_or_series.index.values
     y = df_or_series.values.reshape(df_or_series.shape[0])
-    return np.interp(new_times, t, y)
+    return np.interp(new_times, t, y, left=left)
 
 
 def interpolate_at_times_and_return_pandas(df_or_series, new_times) -> Union[pd.Series, pd.DataFrame]:
