@@ -1466,7 +1466,9 @@ def add_covariate_to_timeline(
     if missing_cols:
         raise IndexError("Missing column(s) %s in long_form_df" % missing_cols)
 
-    cv[duration_col] += delay
+    if delay != 0:
+        cv = cv.copy()
+        cv[duration_col] = cv[duration_col] + delay
     cv = cv.dropna()
     cv = cv.sort_values([id_col, duration_col])
     cvs = cv.pipe(remove_redundant_rows).pipe(transform_cv_to_long_format).groupby(id_col, sort=True)
