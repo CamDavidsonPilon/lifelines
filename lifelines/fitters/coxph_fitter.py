@@ -2355,13 +2355,13 @@ See https://stats.stackexchange.com/q/11109/11867 for more.\n",
                     conditional_after_ = stratified_X.pop("_conditional_after").values[:, None]
                     times_to_evaluate_at = np.tile(times_, (n_, 1)) + conditional_after_
 
-                    c_0_ = utils.interpolate_at_times(strata_c_0, times_to_evaluate_at)
-                    c_0_conditional_after = utils.interpolate_at_times(strata_c_0, conditional_after_)
+                    c_0_ = utils.interpolate_at_times(strata_c_0, times_to_evaluate_at, left=0.0)
+                    c_0_conditional_after = utils.interpolate_at_times(strata_c_0, conditional_after_, left=0.0)
                     c_0_ = np.clip((c_0_ - c_0_conditional_after).T, 0, np.inf)
 
                 else:
                     times_to_evaluate_at = np.tile(times_, (n_, 1))
-                    c_0_ = utils.interpolate_at_times(strata_c_0, times_to_evaluate_at).T
+                    c_0_ = utils.interpolate_at_times(strata_c_0, times_to_evaluate_at, left=0.0).T
 
                 cumulative_hazard_ = cumulative_hazard_.merge(
                     pd.DataFrame(c_0_ * v.values, columns=col, index=times_), how="outer", right_index=True, left_index=True
@@ -2375,13 +2375,13 @@ See https://stats.stackexchange.com/q/11109/11867 for more.\n",
             if conditional_after is not None:
                 times_to_evaluate_at = np.tile(times_, (n, 1)) + conditional_after
 
-                c_0 = utils.interpolate_at_times(self.baseline_cumulative_hazard_, times_to_evaluate_at)
-                c_0_conditional_after = utils.interpolate_at_times(self.baseline_cumulative_hazard_, conditional_after)
+                c_0 = utils.interpolate_at_times(self.baseline_cumulative_hazard_, times_to_evaluate_at, left=0.0)
+                c_0_conditional_after = utils.interpolate_at_times(self.baseline_cumulative_hazard_, conditional_after, left=0.0)
                 c_0 = np.clip((c_0 - c_0_conditional_after).T, 0, np.inf)
 
             else:
                 times_to_evaluate_at = np.tile(times_, (n, 1))
-                c_0 = utils.interpolate_at_times(self.baseline_cumulative_hazard_, times_to_evaluate_at).T
+                c_0 = utils.interpolate_at_times(self.baseline_cumulative_hazard_, times_to_evaluate_at, left=0.0).T
 
             cumulative_hazard_ = pd.DataFrame(c_0 * v.values, columns=col, index=times_)
 

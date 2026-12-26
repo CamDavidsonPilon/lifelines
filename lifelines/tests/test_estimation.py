@@ -3363,6 +3363,23 @@ class TestCoxPHFitter:
         assert cph.baseline_cumulative_hazard_at_times([1, 2, 3]).shape[0] == 3
         assert cph.baseline_hazard_at_times([1, 2, 3]).shape[0] == 3
 
+    @pytest.mark.parametrize("strata", [None, "group"])
+    def test_cox_survival_before_first_observation(self, cph, strata):
+        data = pd.DataFrame({"T": [2] * 6 + [4] * 2, "x": [-1, 1] * 4})
+        if strata:
+            data = pd.concat([data.assign(group=0), data.assign(group=1)], ignore_index=True)
+        cph.fit(data, "T", strata=strata)
+        subjects = data.drop(columns="T").iloc[[0, -1]]
+
+        times = [0, 1, 2, 3, 4]
+        expected = np.array([0.0, 0.0, 0.75, 1.25, 1.75])
+        hazard = cph.predict_cumulative_hazard(subjects, times=times)
+        npt.assert_allclose(hazard.values, np.column_stack([expected, expected]))
+
+        survival = cph.predict_survival_function(subjects, times=times, conditional_after=[0, 1])
+        npt.assert_allclose(survival.values, np.exp(-np.column_stack([expected, expected[[1, 2, 3, 4, 4]]])))
+        npt.assert_allclose(cph.predict_median(subjects, conditional_after=[0, 0]), [2, 2])
+
     def test_conditional_after_in_prediction(self, rossi, cph):
         rossi.loc[rossi["week"] == 1, "week"] = 0
         cph.fit(rossi, "week", "arrest")
