@@ -29,6 +29,13 @@ from lifelines import utils
 __all__ = ["CoxPHFitter"]
 
 
+def _group_by_strata_for_prediction(df: DataFrame, strata):
+    groups = df.groupby(strata)
+    if groups.ngroup().isna().any():
+        raise TypeError(f"NaNs were detected in the strata {strata} during prediction.")
+    return groups
+
+
 class CoxPHFitter(RegressionFitter, ProportionalHazardMixin):
     r"""
     This class implements fitting Cox's proportional hazard model.
@@ -2336,7 +2343,7 @@ See https://stats.stackexchange.com/q/11109/11867 for more.\n",
             if conditional_after is not None:
                 X["_conditional_after"] = conditional_after
 
-            for stratum, stratified_X in X.groupby(self.strata):
+            for stratum, stratified_X in _group_by_strata_for_prediction(X, self.strata):
                 try:
                     strata_c_0 = self.baseline_cumulative_hazard_[[stratum]]
                 except KeyError:
@@ -2872,7 +2879,7 @@ class ParametricCoxModelFitter(ParametricRegressionFitter, ProportionalHazardMix
                 # need to pass this into the groupby
                 df["conditional_after_"] = conditional_after
 
-            for stratum, stratified_X in df.groupby(self.strata):
+            for stratum, stratified_X in _group_by_strata_for_prediction(df, self.strata):
 
                 if conditional_after is not None:
                     conditional_after_ = stratified_X.pop("conditional_after_")
@@ -2929,7 +2936,7 @@ class ParametricCoxModelFitter(ParametricRegressionFitter, ProportionalHazardMix
                 # need to pass this into the groupby
                 df["conditional_after_"] = conditional_after
 
-            for stratum, stratified_X in df.groupby(self.strata):
+            for stratum, stratified_X in _group_by_strata_for_prediction(df, self.strata):
 
                 if conditional_after is not None:
                     conditional_after_ = stratified_X.pop("conditional_after_")
@@ -3233,7 +3240,7 @@ class ParametricPiecewiseBaselinePHFitter(ParametricCoxModelFitter, Proportional
 
             cumulative_hazard = pd.DataFrame()
 
-            for stratum, stratified_X in df.groupby(self.strata):
+            for stratum, stratified_X in _group_by_strata_for_prediction(df, self.strata):
                 log_lambdas_ = anp.array(
                     [0] + [self.params_.loc[self._strata_labeler(stratum, i)].iloc[0] for i in range(2, self.n_breakpoints + 2)]
                 )

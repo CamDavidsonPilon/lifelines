@@ -4602,6 +4602,26 @@ log-likelihood ratio test = 33.27 on 7 df
         cp.fit(df, "T", "Status", strata=["Stratum"])
         assert True
 
+    @pytest.mark.parametrize(
+        "options, prediction",
+        [
+            ({}, "predict_survival_function"),
+            ({"baseline_estimation_method": "spline", "n_baseline_knots": 2}, "predict_cumulative_hazard"),
+            ({"baseline_estimation_method": "spline", "n_baseline_knots": 2}, "predict_hazard"),
+            ({"baseline_estimation_method": "piecewise", "breakpoints": [20]}, "predict_cumulative_hazard"),
+        ],
+    )
+    @pytest.mark.parametrize("strata", [["wexp"], ["fin", "wexp"]])
+    def test_prediction_rejects_missing_strata(self, rossi, options, prediction, strata):
+        df = rossi[["week", "arrest", "age"] + strata]
+        model = CoxPHFitter(**options).fit(df, "week", "arrest", strata=strata)
+        subjects = df[["age"] + strata].head(3).copy()
+        subjects["wexp"] = subjects["wexp"].astype("Int64")
+        subjects.loc[1, "wexp"] = pd.NA
+
+        with pytest.raises(TypeError, match="NaNs were detected in the strata"):
+            getattr(model, prediction)(subjects, times=[10, 20])
+
     def test_coxph_throws_a_explainable_error_when_predict_sees_a_strata_it_hasnt_seen(self):
         training_df = pd.DataFrame.from_records(
             [
