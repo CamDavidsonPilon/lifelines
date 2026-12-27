@@ -2262,6 +2262,25 @@ class TestAFTFitters:
     def models(self):
         return [WeibullAFTFitter(), LogNormalAFTFitter(), LogLogisticAFTFitter()]
 
+    @pytest.mark.parametrize("fitter", [WeibullAFTFitter, LogNormalAFTFitter, LogLogisticAFTFitter])
+    @pytest.mark.parametrize(
+        "method, kwargs", [("predict_median", {}), ("predict_percentile", {"p": 0.25}), ("predict_expectation", {})]
+    )
+    def test_predict_with_separate_ancillary(self, rossi, fitter, method, kwargs):
+        aft = fitter().fit(rossi[["week", "arrest", "age"]], "week", "arrest", ancillary=rossi[["prio"]])
+        predict = getattr(aft, method)
+        df = rossi[["age", "prio"]].head()
+        X = df[["age"]]
+        ancillary = df[["prio"]].iloc[::-1]
+        expected = predict(df, **kwargs)
+
+        assert_series_equal(predict(X, ancillary=ancillary, **kwargs), expected)
+        assert_series_equal(predict(X, ancillary=ancillary.assign(age=-1), **kwargs), expected)
+        with pytest.raises(KeyError, match="prio"):
+            predict(X, **kwargs)
+        with pytest.raises(ValueError, match="index"):
+            predict(X, ancillary=ancillary.set_axis(range(1, 6)), **kwargs)
+
     def test_predict_median_takes_dataframe_with_bools(self):
 
         df = pd.DataFrame(

@@ -3444,6 +3444,14 @@ class ParametericAFTRegressionFitter(ParametricRegressionFitter):
         X = X.copy()
 
         if isinstance(X, pd.DataFrame):
+            if isinstance(ancillary_X, pd.DataFrame):
+                assert ancillary_X.shape[0] == X.shape[0], "ancillary must be the same shape[0] as df"
+                new_columns = ancillary_X.columns.difference(X.columns)
+                if len(new_columns) and not X.index.symmetric_difference(ancillary_X.index).empty:
+                    raise ValueError("ancillary must have the same index as df")
+                for c in new_columns:
+                    X[c] = ancillary_X[c]
+
             Xs = self.regressors.transform_df(X)
             primary_X = Xs[self._primary_parameter_name]
             ancillary_X = Xs[self._ancillary_parameter_name]
