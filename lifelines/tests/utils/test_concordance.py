@@ -80,3 +80,19 @@ def test_concordance_index_fast_is_same_as_slow():
     E = cp.event_observed.values.ravel()
 
     assert slow_cindex(T, P, E) == fast_cindex(T, P, E)
+
+
+def test_concordance_with_entry_and_ties():
+    # The censoring at 2 counts against the death at 2, but the entry at 2 does not.
+    assert concordance_index([2, 2, 3, 4], [1, 1, 3, 2], [1, 0, 1, 1], entry_times=[0, 0, 2, 1]) == 0.5
+
+
+def test_concordance_with_disjoint_intervals():
+    with pytest.raises(ZeroDivisionError, match="admissable pairs"):
+        concordance_index([1, 2], [1, 2], entry_times=[0, 1])
+
+
+@pytest.mark.parametrize("entry", [[0], [1, 0], [0, 3], [0, np.nan]])
+def test_concordance_with_invalid_entry(entry):
+    with pytest.raises(ValueError):
+        concordance_index([1, 2], [1, 2], entry_times=entry)

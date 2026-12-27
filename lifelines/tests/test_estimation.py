@@ -3006,6 +3006,22 @@ class TestCoxPHFitterPieces:
         cph.baseline_hazard_
 
 
+@pytest.mark.parametrize("fitter", [CoxPHFitter, WeibullAFTFitter])
+def test_concordance_with_delayed_entry(fitter):
+    df = pd.DataFrame(
+        {
+            "t": range(1, 9),
+            "start": [0, 0, 0, 1, 3, 3, 4, 5],
+            "e": [1, 1, 0, 1, 1, 0, 1, 1],
+            "x": [2, 0, 1, 3, 0, 1, 0, 1],
+        }
+    )
+    model = fitter().fit(df, "t", "e", entry_col="start")
+    assert model.concordance_index_ == 4.5 / 9
+    assert model.score(df, scoring_method="concordance_index") == 4.5 / 9
+    assert model.score(df.assign(start=0), scoring_method="concordance_index") == 11.5 / 21
+
+
 class TestCoxPHFitter:
     @pytest.fixture
     def cph(self):

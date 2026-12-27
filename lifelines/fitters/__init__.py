@@ -2061,7 +2061,8 @@ class ParametricRegressionFitter(RegressionFitter):
             E = df.pop(self.event_col).values
             predictions = self.predict_median(df)
 
-            return utils.concordance_index(T, predictions, E)
+            entries = df[self.entry_col] if self.entry_col is not None else None
+            return utils.concordance_index(T, predictions, E, entry_times=entries)
         else:
             raise NotImplementedError()
 
@@ -2692,7 +2693,12 @@ class ParametricRegressionFitter(RegressionFitter):
         # pylint: disable=access-member-before-definition
         if not hasattr(self, "_concordance_index_"):
             try:
-                self._concordance_index_ = utils.concordance_index(self.durations, self._predicted_median, self.event_observed)
+                self._concordance_index_ = utils.concordance_index(
+                    self.durations,
+                    self._predicted_median,
+                    self.event_observed,
+                    entry_times=self.entry if self.entry_col is not None else None,
+                )
                 del self._predicted_median
                 return self.concordance_index_
             except ZeroDivisionError:
