@@ -2701,7 +2701,7 @@ See https://stats.stackexchange.com/q/11109/11867 for more.\n",
             else pd.Series(np.ones(len(df.index)), index=df.index, name="E")
         ).astype(bool)
         W = df.pop(self.weights_col) if self.weights_col else pd.Series(np.ones_like(E), index=T.index)
-        entries = df.pop(self.entry_col) if self.entry_col else None
+        entries = df.pop(self.entry_col) if self.entry_col is not None else None
 
         if scoring_method == "log_likelihood":
 
@@ -2720,7 +2720,7 @@ See https://stats.stackexchange.com/q/11109/11867 for more.\n",
         elif scoring_method == "concordance_index":
             predictions = -self.predict_partial_hazard(df)
             # TODO: move strata logic into concordance_index.
-            return concordance_index(T, predictions, event_observed=E)
+            return concordance_index(T, predictions, event_observed=E, entry_times=entries)
 
         else:
             raise NotImplementedError()
@@ -2745,11 +2745,14 @@ See https://stats.stackexchange.com/q/11109/11867 for more.\n",
             if self.strata:
                 # https://stats.stackexchange.com/questions/133817/stratified-concordance-index-survivalsurvconcordance
                 num_correct, num_tied, num_pairs = 0, 0, 0
-                for _, _df in self._predicted_partial_hazards_.groupby(self.strata):
+                df = self._predicted_partial_hazards_
+                if self.entries is not None:
+                    df = df.assign(entry=self.entries.values)
+                for _, _df in df.groupby(level=self.strata):
                     if _df.shape[0] == 1:
                         continue
                     _num_correct, _num_tied, _num_pairs = _concordance_summary_statistics(
-                        _df["T"].values, -_df["P"].values, _df["E"].values
+                        _df["T"].values, -_df["P"].values, _df["E"].values, _df.get("entry")
                     )
                     num_correct += _num_correct
                     num_tied += _num_tied
@@ -2757,7 +2760,7 @@ See https://stats.stackexchange.com/q/11109/11867 for more.\n",
             else:
                 df = self._predicted_partial_hazards_
                 num_correct, num_tied, num_pairs = _concordance_summary_statistics(
-                    df["T"].values, -df["P"].values, df["E"].values
+                    df["T"].values, -df["P"].values, df["E"].values, self.entries
                 )
 
             self._concordance_index_ = _concordance_ratio(num_correct, num_tied, num_pairs)

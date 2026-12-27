@@ -33,7 +33,7 @@ def somers_d(event_times, x, event_observed=None) -> float:
     return 2 * concordance_index(event_times, x, event_observed) - 1
 
 
-def concordance_index(event_times, predicted_scores, event_observed=None) -> float:
+def concordance_index(event_times, predicted_scores, event_observed=None, entry_times=None) -> float:
     """
     Calculates the concordance index (C-index) between a series
     of event times and a predicted score. The first is the real survival times from
@@ -68,6 +68,9 @@ def concordance_index(event_times, predicted_scores, event_observed=None) -> flo
     event_observed: iterable, optional
         a length-n iterable censoring flags, 1 if observed, 0 if not. Default None assumes all observed.
 
+    entry_times: iterable, optional
+        Start times for delayed entry. Each subject is at risk on (entry_time, event_time].
+
     Returns
     -------
     c-index: float
@@ -89,7 +92,7 @@ def concordance_index(event_times, predicted_scores, event_observed=None) -> flo
 
     """
     event_times, predicted_scores, event_observed = _preprocess_scoring_data(event_times, predicted_scores, event_observed)
-    num_correct, num_tied, num_pairs = _concordance_summary_statistics(event_times, predicted_scores, event_observed)
+    num_correct, num_tied, num_pairs = _concordance_summary_statistics(event_times, predicted_scores, event_observed, entry_times)
 
     return _concordance_ratio(num_correct, num_tied, num_pairs)
 
@@ -100,7 +103,7 @@ def _concordance_ratio(num_correct: int, num_tied: int, num_pairs: int) -> float
     return (num_correct + num_tied / 2) / num_pairs
 
 
-def _concordance_summary_statistics(event_times, predicted_event_times, event_observed):  # pylint: disable=too-many-locals
+def _concordance_summary_statistics(event_times, predicted_event_times, event_observed, entry_times=None):
     """Find the concordance index in n * log(n) time.
 
     Assumes the data has been verified by lifelines.utils.concordance_index first.
@@ -139,6 +142,13 @@ def _concordance_summary_statistics(event_times, predicted_event_times, event_ob
     # are comparable all the observations that died at the same time or previously). However, we do
     # NOT add them to the pool at the end, because they are NOT comparable with any observations
     # that leave the study afterward--whether or not those observations get censored.
+    if entry_times is not None:
+        entry_times = np.asarray(entry_times, dtype=float)
+        if entry_times.ndim == 2 and 1 in entry_times.shape:
+            entry_times = entry_times.ravel()
+        if entry_times.shape != event_times.shape or not np.all(entry_times < event_times):
+            raise ValueError("Each entry time must precede its corresponding event time.")
+
     if np.logical_not(event_observed).all():
         return (0, 0, 0)
 
@@ -154,6 +164,10 @@ def _concordance_summary_statistics(event_times, predicted_event_times, event_ob
     censored_truth = censored_truth[ix]
     censored_pred = predicted_event_times[~died_mask][ix]
 
+    entry_order = iter(())
+    if entry_times is not None and entry_times.max() >= died_truth[0]:
+        entry_order = iter(np.argsort(entry_times))
+    entering = next(entry_order, None)
     censored_ix = 0
     died_ix = 0
     times_to_compare = _BTree(np.unique(died_pred))
@@ -168,6 +182,15 @@ def _concordance_summary_statistics(event_times, predicted_event_times, event_ob
     while True:
         has_more_censored = censored_ix < len(censored_truth)
         has_more_died = died_ix < len(died_truth)
+        # Subtract deaths through entry from the pairs counted at each subject's exit.
+        if entering is not None and (not has_more_died or entry_times[entering] < died_truth[died_ix]):
+            rank, count = times_to_compare.rank(predicted_event_times[entering])
+            num_pairs -= died_ix
+            num_correct -= rank
+            num_tied -= count
+            entering = next(entry_order, None)
+            continue
+
         # Should we look at some censored indices next, or died indices?
         if has_more_censored and (not has_more_died or died_truth[died_ix] > censored_truth[censored_ix]):
             pairs, correct, tied, next_ix = _handle_pairs(censored_truth, censored_pred, censored_ix, times_to_compare)
