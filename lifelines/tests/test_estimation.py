@@ -4602,6 +4602,38 @@ log-likelihood ratio test = 33.27 on 7 df
         cp.fit(df, "T", "Status", strata=["Stratum"])
         assert True
 
+    @pytest.mark.parametrize(
+        "options, prediction",
+        [
+            ({}, "predict_survival_function"),
+            ({"baseline_estimation_method": "spline", "n_baseline_knots": 2}, "predict_cumulative_hazard"),
+            ({"baseline_estimation_method": "spline", "n_baseline_knots": 2}, "predict_hazard"),
+            ({"baseline_estimation_method": "piecewise", "breakpoints": [20]}, "predict_cumulative_hazard"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "strata, missing",
+        [
+            (["wexp"], ["wexp"]),
+            (["fin", "wexp"], ["fin"]),
+            (["fin", "wexp"], ["wexp"]),
+            (["fin", "wexp"], ["fin", "wexp"]),
+        ],
+    )
+    def test_prediction_rejects_missing_strata(self, rossi, options, prediction, strata, missing):
+        df = rossi[["week", "arrest", "age"] + strata]
+        model = CoxPHFitter(**options).fit(df, "week", "arrest", strata=strata)
+        subjects = df[["age"] + strata].head(3).copy()
+        for row, column in enumerate(missing):
+            subjects[column] = subjects[column].astype("Int64")
+            subjects.loc[row, column] = pd.NA
+
+        with pytest.raises(TypeError, match="NaNs were detected in the strata") as error:
+            getattr(model, prediction)(subjects, times=[10, 20])
+
+        for column in strata:
+            assert (column in str(error.value)) == (column in missing)
+
     def test_coxph_throws_a_explainable_error_when_predict_sees_a_strata_it_hasnt_seen(self):
         training_df = pd.DataFrame.from_records(
             [
