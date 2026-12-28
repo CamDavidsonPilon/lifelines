@@ -421,6 +421,7 @@ def add_at_risk_counts(
         False for no labels.
     rows_to_show: list
         a sub-list of ['At risk', 'Censored', 'Events']. Default to show all.
+        For AalenJohansenFitter, 'Events' counts only the fitted event of interest.
     ypos:
         make more positive to move the table up.
     xticks: list
@@ -536,8 +537,9 @@ def add_at_risk_counts(
                     at_risk=lambda x: x.at_risk - x.removed
                 )
             if not event_table_slice.loc[:tick].empty:
+                observed_col = getattr(f, "label_cmprisk", "observed")
                 event_table_slice = (
-                    event_table_slice.loc[:tick, ["at_risk", "censored", "observed"]]
+                    event_table_slice.loc[:tick, ["at_risk", "censored", observed_col]]
                     .agg(
                         {
                             # `Series.tail(1).values` is a 1D array of length 1. In NumPy>=2.4,
@@ -545,14 +547,14 @@ def add_at_risk_counts(
                             # Extract a Python scalar for compatibility.
                             "at_risk": lambda x: x.tail(1).values.item(),
                             "censored": "sum",
-                            "observed": "sum",
+                            observed_col: "sum",
                         }
                     )  # see #1385
                     .rename(
                         {
                             "at_risk": "At risk",
                             "censored": "Censored",
-                            "observed": "Events",
+                            observed_col: "Events",
                         }
                     )
                     .fillna(0)

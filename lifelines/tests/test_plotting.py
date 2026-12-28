@@ -61,6 +61,24 @@ def test_add_at_risk_counts_is_numpy_scalar_compatible():
     plt.close(ax.figure)
 
 
+def test_add_at_risk_counts_uses_each_fitters_event_of_interest():
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg", force=True)
+    from matplotlib import pyplot as plt
+
+    times = [1, 2, 3, 4, 5]
+    events = [1, 2, 1, 0, 2]
+    first = AalenJohansenFitter().fit(times, events, event_of_interest=1)
+    second = AalenJohansenFitter().fit(times, events, event_of_interest=2)
+    combined = KaplanMeierFitter().fit(times, np.array(events) > 0)
+
+    fig, ax = plt.subplots()
+    add_at_risk_counts(first, second, combined, ax=ax, rows_to_show=["Events"], xticks=[0, 4])
+    counts = fig.axes[-1].get_xticklabels()[-1].get_text().split()
+    plt.close(fig)
+    assert counts == ["2", "1", "3"]
+
+
 @pytest.mark.skipif("DISPLAY" not in os.environ, reason="requires display")
 class TestPlotting:
     @pytest.fixture
