@@ -32,7 +32,12 @@ __all__ = ["CoxPHFitter"]
 def _group_by_strata_for_prediction(df: DataFrame, strata):
     groups = df.groupby(strata)
     if groups.ngroup().isna().any():
-        raise TypeError(f"NaNs were detected in the strata {strata} during prediction.")
+        missing = []
+        for column in utils._to_list(strata):
+            values = df[column] if column in df.columns else df.index.get_level_values(column)
+            if values.isna().any():
+                missing.append(column)
+        raise TypeError(f"NaNs were detected in the strata {utils._to_list_or_singleton(missing)} during prediction.")
     return groups
 
 
