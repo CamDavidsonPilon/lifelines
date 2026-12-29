@@ -461,7 +461,7 @@ class TestUnivariateFitters:
         for fitter in univariate_fitters:
             f = fitter().fit(T)
             start = 0 if np.isclose(f.timeline[0], 0) else 1
-            npt.assert_allclose(f.timeline, twelve_hours * np.arange(start, start + len(f.timeline)))
+            npt.assert_allclose(f.timeline, twelve_hours * np.arange(start, 4))
 
     def test_univariate_fitters_okay_if_given_boolean_col_with_object_dtype(self, univariate_fitters):
         df = pd.DataFrame({"T": [1, 2, 3, 4, 5], "E": [True, True, True, True, None]})
