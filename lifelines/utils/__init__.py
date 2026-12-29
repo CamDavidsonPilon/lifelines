@@ -409,7 +409,7 @@ def group_survival_table_from_events(
     groups, durations, event_observed, birth_times = [
         pd.Series(np.asarray(vector).reshape(n)) for vector in [groups, durations, event_observed, birth_times]
     ]
-    unique_groups = groups.unique()
+    unique_groups = np.asarray(groups.unique())  # string groups are an ExtensionArray in pandas 3.0
 
     for i, group in enumerate(unique_groups):
         ix = groups == group
@@ -1442,6 +1442,11 @@ def add_covariate_to_timeline(
             expanded_df = cv.combine(df, lambda s1, s2: s1 + s2, fill_value=0, overwrite=False)
         elif overwrite:
             expanded_df = cv.combine_first(df)
+
+        # pandas 3.0 stopped sorting the columns in `combine` and `combine_first`. Positional arguments, like
+        # an array `penalizer`, depend on column order, so keep the order that pandas < 3.0 produced.
+        if not cv.columns.equals(df.columns):
+            expanded_df = expanded_df[cv.columns.join(df.columns, how="outer")]
 
         n = expanded_df.shape[0]
         expanded_df = expanded_df.reset_index()

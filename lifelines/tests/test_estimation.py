@@ -1348,7 +1348,7 @@ class TestKaplanMeierFitter:
         with pytest.warns(StatisticalWarning) as w:
             kmf = KaplanMeierFitter().fit(durations=df["t"], event_observed=df["y"], weights=df["w"])
             a = list(kmf.survival_function_.KM_estimate)
-            assert a == [1.0, 0.6153846153846154, 0.6153846153846154, 0.32579185520362, 0.32579185520362]
+            npt.assert_allclose(a, [1.0, 0.6153846153846154, 0.6153846153846154, 0.32579185520362, 0.32579185520362])
 
     def test_late_entry_with_almost_tied_entry_and_death_against_R(self):
         entry = [1.9, 0, 0, 0, 0]
@@ -5138,6 +5138,9 @@ class TestCoxTimeVaryingFitter:
         )
 
         assert abs(cph_array.summary.loc["z", "coef"]) > abs(cph_float.summary.loc["z", "coef"])
+
+        # the array is matched to covariates by position: `group` is not penalized, `z` is.
+        npt.assert_allclose(cph_array.params_.loc[["group", "z"]], [1.8183, 0.66989], rtol=1e-3)
 
     def test_model_can_accept_null_covariates(self, ctv, dfcv):
         ctv.fit(dfcv[["id", "start", "stop", "event"]], id_col="id", start_col="start", stop_col="stop", event_col="event")

@@ -787,9 +787,9 @@ def multivariate_logrank_test(
     n_groups = unique_groups.shape[0]
 
     # compute the factors needed
-    n_ij = rm.sum(0).values - rm.cumsum(0).shift(1).fillna(0)
-    d_i = obs.sum(1)
-    n_i = rm.values.sum() - rm.sum(1).cumsum().shift(1).fillna(0)
+    n_ij = rm.sum(axis=0).values - rm.cumsum(axis=0).shift(1).fillna(0)
+    d_i = obs.sum(axis=1)
+    n_i = rm.values.sum() - rm.sum(axis=1).cumsum().shift(1).fillna(0)
     ev_i = n_ij.mul(d_i / n_i, axis="index")
 
     # compute weightings for log-rank alternatives
@@ -803,7 +803,7 @@ def multivariate_logrank_test(
         w_i = np.sqrt(n_i)
     elif weightings == "peto":
         kwargs["test_name"] = kwargs["test_name"].replace("logrank", "Peto")
-        w_i = np.cumprod(1.0 - (ev_i.sum(1)) / (n_i + 1))  # Peto-Peto's modified survival estimates.
+        w_i = np.cumprod(1.0 - (ev_i.sum(axis=1)) / (n_i + 1))  # Peto-Peto's modified survival estimates.
     elif weightings == "fleming-harrington":
         if "p" in kwargs:
             p = kwargs["p"]
@@ -825,8 +825,8 @@ def multivariate_logrank_test(
         raise ValueError("Invalid value for weightings.")
 
     # apply weights to observed and expected
-    N_j = obs.mul(w_i, axis=0).sum(0).values
-    ev = ev_i.mul(w_i, axis=0).sum(0)
+    N_j = obs.mul(w_i, axis=0).sum(axis=0).values
+    ev = ev_i.mul(w_i, axis=0).sum(axis=0)
 
     # vector of observed minus expected
     Z_j = N_j - ev

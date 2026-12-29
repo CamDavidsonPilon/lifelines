@@ -270,6 +270,7 @@ def test_survival_table_from_events_with_non_trivial_censorship_column():
 def test_group_survival_table_from_events_on_waltons_data():
     df = load_waltons()
     g, removed, observed, censored = utils.group_survival_table_from_events(df["group"], df["T"], df["E"])
+    assert isinstance(g, np.ndarray)
     assert len(g) == 2
     assert all(removed.columns == ["removed:miR-137", "removed:control"])
     assert all(removed.index == observed.index)
@@ -513,6 +514,23 @@ class TestLongDataFrameUtils(object):
         return pd.DataFrame.from_records(
             [{"id": 1, "t": 0, "var3": 0}, {"id": 1, "t": 6, "var3": 1}, {"id": 2, "t": 0, "var3": 0}]
         )
+
+    @pytest.mark.parametrize("overwrite", [True, False])
+    def test_add_covariate_to_timeline_returns_sorted_covariate_columns(self, overwrite):
+        # pandas 3.0 changed the column order of `combine` and `combine_first`
+        df = utils.to_long_format(pd.DataFrame({"id": [1, 2], "T": [10, 12], "E": [1, 0], "z": [0.1, 0.5], "b": [1.0, 2.0]}), "T")
+        cv = pd.DataFrame({"id": [1, 1, 2], "t": [0, 4, 0], "y": [1.0, 2.0, 3.0], "a": [4.0, 5.0, 6.0]})
+
+        result = utils.add_covariate_to_timeline(df, cv, "id", "t", "E", overwrite=overwrite)
+        assert result.columns.tolist() == ["start", "a", "b", "y", "z", "stop", "id", "E"]
+
+    @pytest.mark.skipif(int(pd.__version__.split(".")[0]) < 3, reason="pandas 2.1 does not sort when one side has no covariates")
+    def test_add_covariate_to_timeline_returns_sorted_columns_when_there_are_no_existing_covariates(self):
+        df = utils.to_long_format(pd.DataFrame({"id": [1, 2], "T": [10, 12], "E": [1, 0]}), "T")
+        cv = pd.DataFrame({"id": [1, 1, 2], "t": [0, 4, 0], "y": [1.0, 2.0, 3.0], "a": [4.0, 5.0, 6.0]})
+
+        result = utils.add_covariate_to_timeline(df, cv, "id", "t", "E")
+        assert result.columns.tolist() == ["start", "a", "y", "stop", "id", "E"]
 
     def test_order_of_adding_covariates_doesnt_matter(self, seed_df, cv1, cv2):
         df12 = seed_df.pipe(utils.add_covariate_to_timeline, cv1, "id", "t", "E").pipe(

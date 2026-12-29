@@ -310,7 +310,7 @@ def qq_plot(model, ax=None, scatter_color="k", **plot_kwargs):
             entry=model.entry,
         )
         sf, cdf = (
-            kmf.survival_function_.mean(1),
+            kmf.survival_function_.mean(axis=1),
             kmf.cumulative_density_[COL_EMP + "_lower"],
         )
     q = np.unique(cdf.values)
