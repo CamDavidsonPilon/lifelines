@@ -677,9 +677,11 @@ def datetimes_to_durations(
     fill_date_ = pd.Series(fill_date).squeeze()
     freq_string = "timedelta64[%s]" % freq
     start_times = pd.Series(start_times, dtype=object).copy()
-    end_times = pd.Series(end_times, dtype=object).copy()
+    end_times = pd.Series(end_times)
 
+    # compare to na_values before casting to object, as midnight datetimes are only formatted as dates in a datetime Series.
     C = ~(pd.isnull(end_times).values | end_times.astype(str).isin(na_values or [""]).values)
+    end_times = end_times.astype(object)
     end_times[~C] = fill_date_
     start_times_ = pd.to_datetime(start_times, dayfirst=dayfirst, format=format)
     end_times_ = pd.to_datetime(end_times, dayfirst=dayfirst, errors="coerce", format=format)

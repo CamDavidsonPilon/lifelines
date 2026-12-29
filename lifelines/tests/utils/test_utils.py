@@ -176,6 +176,15 @@ def test_qth_survival_times_with_duplicate_q_returns_valid_index_and_shape():
     npt.assert_almost_equal(actual.index.values, q.values)
 
 
+def test_datetimes_to_durations_na_values_match_dates_in_datetime_series():
+    start_date = pd.to_datetime(pd.Series(["2020-01-01", "2020-01-01"]))
+    end_date = pd.to_datetime(pd.Series(["2020-01-02", "2020-01-03"]))
+
+    T, C = utils.datetimes_to_durations(start_date, end_date, fill_date="2020-01-04", na_values=["2020-01-02"])
+    npt.assert_allclose(T, [3, 2])
+    assert C.tolist() == [False, True]
+
+
 def test_datetimes_to_durations_with_different_frequencies():
     # days
     start_date = ["2013-10-10 0:00:00", "2013-10-09", "2012-10-10"]
