@@ -187,7 +187,7 @@ def load_larynx(**kwargs):
     """
     ::
 
-        Size: (89,6)
+        Size: (90,6)
         Example:
             time  age  death  Stage_II  Stage_III  Stage_IV
              0.6   77      1         0          0         0
@@ -206,7 +206,7 @@ def load_lung(**kwargs):
 
 
     ::
-        Size: (288,10)
+        Size: (228,10)
         Example:
          inst  time  status  age  sex  ph.ecog  ph.karno  pat.karno  meal.cal  wt.loss
           3.0   306       1   74    1      1.0      90.0      100.0    1175.0      NaN
@@ -310,7 +310,7 @@ def load_nh4(**kwargs):
 
     ::
 
-        Size: (104,3)
+        Size: (102,6)
 
     """
     return _load_dataset("nh4.csv", index_col=[0], **kwargs)
