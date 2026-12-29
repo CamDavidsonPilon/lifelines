@@ -76,8 +76,8 @@ def test_lstsq_returns_correct_values():
 
 def test_unnormalize():
     df = load_larynx()
-    m = df.mean(0)
-    s = df.std(0)
+    m = df.mean(axis=0)
+    s = df.std(axis=0)
 
     ndf = utils.normalize(df)
 
@@ -87,8 +87,8 @@ def test_unnormalize():
 def test_normalize():
     df = load_larynx()
     n, d = df.shape
-    npt.assert_almost_equal(utils.normalize(df).mean(0).values, np.zeros(d))
-    npt.assert_almost_equal(utils.normalize(df).std(0).values, np.ones(d))
+    npt.assert_almost_equal(utils.normalize(df).mean(axis=0).values, np.zeros(d))
+    npt.assert_almost_equal(utils.normalize(df).std(axis=0).values, np.ones(d))
 
 
 def test_median():
@@ -174,6 +174,15 @@ def test_qth_survival_times_with_duplicate_q_returns_valid_index_and_shape():
     assert_series_equal(actual.iloc[0], actual.iloc[1])
 
     npt.assert_almost_equal(actual.index.values, q.values)
+
+
+def test_datetimes_to_durations_na_values_match_dates_in_datetime_series():
+    start_date = pd.to_datetime(pd.Series(["2020-01-01", "2020-01-01"]))
+    end_date = pd.to_datetime(pd.Series(["2020-01-02", "2020-01-03"]))
+
+    T, C = utils.datetimes_to_durations(start_date, end_date, fill_date="2020-01-04", na_values=["2020-01-02"])
+    npt.assert_allclose(T, [3, 2])
+    assert C.tolist() == [False, True]
 
 
 def test_datetimes_to_durations_with_different_frequencies():
@@ -270,6 +279,7 @@ def test_survival_table_from_events_with_non_trivial_censorship_column():
 def test_group_survival_table_from_events_on_waltons_data():
     df = load_waltons()
     g, removed, observed, censored = utils.group_survival_table_from_events(df["group"], df["T"], df["E"])
+    assert isinstance(g, np.ndarray)
     assert len(g) == 2
     assert all(removed.columns == ["removed:miR-137", "removed:control"])
     assert all(removed.index == observed.index)
@@ -513,6 +523,23 @@ class TestLongDataFrameUtils(object):
         return pd.DataFrame.from_records(
             [{"id": 1, "t": 0, "var3": 0}, {"id": 1, "t": 6, "var3": 1}, {"id": 2, "t": 0, "var3": 0}]
         )
+
+    @pytest.mark.parametrize("overwrite", [True, False])
+    def test_add_covariate_to_timeline_returns_sorted_covariate_columns(self, overwrite):
+        # pandas 3.0 changed the column order of `combine` and `combine_first`
+        df = utils.to_long_format(pd.DataFrame({"id": [1, 2], "T": [10, 12], "E": [1, 0], "z": [0.1, 0.5], "b": [1.0, 2.0]}), "T")
+        cv = pd.DataFrame({"id": [1, 1, 2], "t": [0, 4, 0], "y": [1.0, 2.0, 3.0], "a": [4.0, 5.0, 6.0]})
+
+        result = utils.add_covariate_to_timeline(df, cv, "id", "t", "E", overwrite=overwrite)
+        assert result.columns.tolist() == ["start", "a", "b", "y", "z", "stop", "id", "E"]
+
+    @pytest.mark.skipif(int(pd.__version__.split(".")[0]) < 3, reason="pandas 2.1 does not sort when one side has no covariates")
+    def test_add_covariate_to_timeline_returns_sorted_columns_when_there_are_no_existing_covariates(self):
+        df = utils.to_long_format(pd.DataFrame({"id": [1, 2], "T": [10, 12], "E": [1, 0]}), "T")
+        cv = pd.DataFrame({"id": [1, 1, 2], "t": [0, 4, 0], "y": [1.0, 2.0, 3.0], "a": [4.0, 5.0, 6.0]})
+
+        result = utils.add_covariate_to_timeline(df, cv, "id", "t", "E")
+        assert result.columns.tolist() == ["start", "a", "y", "stop", "id", "E"]
 
     def test_order_of_adding_covariates_doesnt_matter(self, seed_df, cv1, cv2):
         df12 = seed_df.pipe(utils.add_covariate_to_timeline, cv1, "id", "t", "E").pipe(

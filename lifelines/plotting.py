@@ -310,7 +310,7 @@ def qq_plot(model, ax=None, scatter_color="k", **plot_kwargs):
             entry=model.entry,
         )
         sf, cdf = (
-            kmf.survival_function_.mean(1),
+            kmf.survival_function_.mean(axis=1),
             kmf.cumulative_density_[COL_EMP + "_lower"],
         )
     q = np.unique(cdf.values)
@@ -318,6 +318,9 @@ def qq_plot(model, ax=None, scatter_color="k", **plot_kwargs):
     quantiles = qth_survival_times(1 - q, sf)
     quantiles[COL_THEO] = dist_object.ppf(q)
     quantiles = quantiles.replace([-np.inf, 0, np.inf], np.nan).dropna()
+
+    if quantiles.empty:
+        return ax
 
     max_, min_ = quantiles[COL_EMP].max(), quantiles[COL_EMP].min()
 
