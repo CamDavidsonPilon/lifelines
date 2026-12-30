@@ -61,6 +61,19 @@ def test_add_at_risk_counts_is_numpy_scalar_compatible():
     plt.close(ax.figure)
 
 
+def test_ajf_censor_marker_on_cumulative_incidence_curve():
+    plt = pytest.importorskip("matplotlib.pyplot")
+    ajf = AalenJohansenFitter().fit([1, 2, 3, 4], [1, 0, 2, 1], event_of_interest=1)
+    fig, ax = plt.subplots()
+    try:
+        ajf.plot_cumulative_density(ax=ax, show_censors=True)
+        (markers,) = [line for line in ax.lines if line.get_marker() == "+"]
+        np.testing.assert_allclose(markers.get_xdata(), [2])
+        np.testing.assert_allclose(markers.get_ydata(), [0.25])
+    finally:
+        plt.close(fig)
+
+
 @pytest.mark.skipif("DISPLAY" not in os.environ, reason="requires display")
 class TestPlotting:
     @pytest.fixture
