@@ -176,9 +176,9 @@ def qth_survival_time(q: float, model_or_survival_function) -> float:
             )
         return qth_survival_time(q, model_or_survival_function.T.squeeze())
     elif isinstance(model_or_survival_function, pd.Series):
-        if model_or_survival_function.iloc[-1] > q:
-            return np.inf
-        return model_or_survival_function.index[(-model_or_survival_function).searchsorted([-q])[0]]
+        # not searchsorted: the curve can go back up (e.g. Aalen's additive model)
+        reached = (model_or_survival_function <= q).to_numpy()
+        return model_or_survival_function.index[reached.argmax()] if reached.any() else np.inf
     else:
         raise ValueError(
             "Unable to compute median of object %s - should be a DataFrame, Series or lifelines univariate model"

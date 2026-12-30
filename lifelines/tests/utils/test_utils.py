@@ -1056,3 +1056,11 @@ class TestAccumulators:
         TestAccumulators._check_equality(float(-3), function.evaluate(1))
         TestAccumulators._check_equality(float(-9), function.evaluate(2))
 
+
+
+def test_qth_survival_time_with_curve_that_goes_back_up():
+    # Aalen's additive model can produce these
+    sf = pd.Series([1.0, 0.4, 0.7, 0.3], index=[1, 2, 3, 4])
+    assert utils.qth_survival_time(0.5, sf) == 2
+    sf = pd.Series([1.0, 0.4, 0.7], index=[1, 2, 3])
+    assert utils.qth_survival_time(0.5, sf) == 2
