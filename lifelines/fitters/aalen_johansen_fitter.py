@@ -5,7 +5,15 @@ import pandas as pd
 import warnings
 
 from lifelines.fitters import NonParametricUnivariateFitter
-from lifelines.utils import _preprocess_inputs, inv_normal_cdf, CensoringType, coalesce, LinearAccumulator, QuadraticAccumulator
+from lifelines.utils import (
+    _preprocess_inputs,
+    _to_1d_array,
+    inv_normal_cdf,
+    CensoringType,
+    coalesce,
+    LinearAccumulator,
+    QuadraticAccumulator,
+)
 from lifelines import KaplanMeierFitter
 from lifelines.plotting import _plot_estimate
 
@@ -268,6 +276,10 @@ class AalenJohansenFitter(NonParametricUnivariateFitter):
 
         # Detect duplicated times with different event types
         return (dup_times & (~dup_events)).any()
+
+    def cumulative_density_at_times(self, times, label=None) -> pd.Series:
+        """Return the cumulative incidence of the event of interest at the requested times."""
+        return pd.Series(self.predict(times), index=_to_1d_array(times), name=coalesce(label, self._label))
 
     def plot_cumulative_density(self, **kwargs):
         """Plots a pretty figure of the model
