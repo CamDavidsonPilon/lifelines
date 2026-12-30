@@ -5,7 +5,7 @@ import pytest
 import matplotlib.pyplot as plt
 
 from lifelines import NelsonAalenFitter, KaplanMeierFitter
-from lifelines.generate_datasets import exponential_survival_data
+from lifelines.generate_datasets import exponential_survival_data, generate_hazard_rates
 
 
 def test_exponential_data_sets_correct_censor():
@@ -33,3 +33,13 @@ def test_kmf_minimum_observation_bias():
     kmf.fit(T, C, entry=B)
     kmf.plot()
     plt.title("Should have larger variances in the tails")
+
+
+
+def test_generate_hazard_rates_cox_has_constant_coefficients():
+    timelines = [0.2 * i for i in range(50)]
+    _, coefficients, _ = generate_hazard_rates(5, 2, timelines, model="cox")
+    assert coefficients.iloc[:, :2].nunique().tolist() == [1, 1]
+
+    _, coefficients, _ = generate_hazard_rates(5, 2, timelines, model="cox", independent=2)
+    assert (coefficients.iloc[:, :2] == 0).all().all()
