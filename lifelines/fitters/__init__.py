@@ -2466,7 +2466,7 @@ class ParametricRegressionFitter(RegressionFitter):
         times = np.atleast_1d(times).astype(float)
 
         n = df.shape[0]
-        Xs = self.regressors.transform_df(df)
+        Xs = utils.DataframeSlicer(self.regressors.transform_df(df))
 
         params_dict = {parameter_name: self.params_.loc[parameter_name].values for parameter_name in self._fitted_parameter_names}
 

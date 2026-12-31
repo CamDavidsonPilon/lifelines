@@ -1805,6 +1805,18 @@ class TestCustomRegressionModel:
         gg.fit_interval_censoring(df, "lower_bound_days", "upper_bound_days", regressors=regressors)
         gg.print_summary()
 
+    def test_generalized_gamma_predict_hazard_for_multiple_subjects(self, rossi):
+        gg = GeneralizedGammaRegressionFitter()
+        gg.fit(rossi, "week", "arrest", regressors={"lambda_": "1", "mu_": "age + fin + 1", "sigma_": "1"})
+
+        subjects = rossi.iloc[:3]
+        times = np.array([10.0, 20.0])
+        hazard = gg.predict_hazard(subjects, times=times)
+        step = 1e-4
+        before = gg.predict_cumulative_hazard(subjects, times=times - step)
+        after = gg.predict_cumulative_hazard(subjects, times=times + step)
+        np.testing.assert_allclose(hazard, (after.values - before.values) / (2 * step), rtol=1e-5)
+
     def test_warning_is_thrown_in_predict_median(self, rossi):
 
         rossi["constant"] = 1.0
