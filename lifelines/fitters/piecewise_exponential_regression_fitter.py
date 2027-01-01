@@ -81,12 +81,12 @@ class PiecewiseExponentialRegressionFitter(ParametricRegressionFitter):
         return (M * lambdas_.T).sum(1)
 
     def _prep_inputs_for_prediction_and_return_parameters(self, X):
-        X = X.copy()
-
         if isinstance(X, pd.DataFrame):
-            X = self.regressors.transform_df(X)["lambda_0_"]
+            Xs = self.regressors.transform_df(X.copy())
+        else:
+            Xs = {param: X for param in self._fitted_parameter_names}
 
-        return np.array([np.exp(np.dot(X, self.params_["lambda_%d_" % i])) for i in range(self.n_breakpoints + 1)])
+        return np.array([np.exp(np.dot(Xs[param], self.params_[param])) for param in self._fitted_parameter_names])
 
     def predict_cumulative_hazard(self, df, times=None, conditional_after=None) -> pd.DataFrame:
         """
