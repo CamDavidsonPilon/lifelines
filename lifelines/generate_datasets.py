@@ -238,7 +238,7 @@ def generate_hazard_rates(n, d, timelines, constant=False, independent=0, n_bina
         return (pd.DataFrame(hazard_rates.T, index=timelines), coefficients, pd.DataFrame(covariates))
     if model == "cox":
         covariates = covariates[:, :-1]
-        coefficients = constant_coefficients(d, timelines, independent)
+        coefficients = constant_coefficients(d, timelines, independent=independent)
         baseline = time_varying_coefficients(1, timelines)
         hazard_rates = np.exp(np.dot(covariates, coefficients.T)) * baseline[baseline.columns[0]].values
         coefficients["baseline: " + baseline.columns[0]] = baseline.values
