@@ -2196,6 +2196,26 @@ class TestRegressionFitters:
 
 
 class TestPiecewiseExponentialRegressionFitter:
+    def test_predict_cumulative_hazard_with_interval_specific_regressors(self):
+        df = pd.DataFrame(
+            {
+                "x": [0, 0, 1, 1] * 3,
+                "z": [0, 1, 0, 1] * 3,
+                "t": [0.1, 0.4, 0.7, 0.8, 1.5, 2, 1.8, 4, 1.7, 3, 1.2, 5],
+            }
+        )
+        model = PiecewiseExponentialRegressionFitter(breakpoints=[1]).fit(
+            df, "t", regressors={"lambda_0_": "x", "lambda_1_": "z"}
+        )
+        subjects = df.loc[:3, ["z", "x"]]
+        hazard = model.predict_cumulative_hazard(subjects, times=[1, 2])
+        first, second = model.params_["lambda_0_"], model.params_["lambda_1_"]
+        rate_before = np.exp(-first["Intercept"] - first["x"] * subjects["x"])
+        rate_after = np.exp(-second["Intercept"] - second["z"] * subjects["z"])
+
+        npt.assert_allclose(hazard.loc[1], rate_before)
+        npt.assert_allclose(hazard.loc[2], rate_before + rate_after)
+
     def test_print_summary(self):
         df = load_rossi()
         pew = PiecewiseExponentialRegressionFitter(breakpoints=[25, 40]).fit(df, "week", "arrest")
