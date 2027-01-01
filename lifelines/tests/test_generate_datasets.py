@@ -3,6 +3,7 @@ import os
 
 import pytest
 import matplotlib.pyplot as plt
+import numpy as np
 
 from lifelines import NelsonAalenFitter, KaplanMeierFitter
 from lifelines.generate_datasets import exponential_survival_data, generate_hazard_rates
@@ -37,9 +38,9 @@ def test_kmf_minimum_observation_bias():
 
 
 def test_generate_hazard_rates_cox_has_constant_coefficients():
-    timelines = [0.2 * i for i in range(50)]
+    timelines = np.arange(50) * 0.2
     _, coefficients, _ = generate_hazard_rates(5, 2, timelines, model="cox")
     assert coefficients.iloc[:, :2].nunique().tolist() == [1, 1]
 
-    _, coefficients, _ = generate_hazard_rates(5, 2, timelines, model="cox", independent=2)
-    assert (coefficients.iloc[:, :2] == 0).all().all()
+    _, coefficients, _ = generate_hazard_rates(5, 3, timelines, model="cox", independent=2)
+    assert coefficients.iloc[:, :3].eq(0).all().sum() == 2
